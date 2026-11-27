@@ -16,8 +16,9 @@ router.post("/instances/:instanceId/advance", authorize("workflow.execute"), Wor
 router.post("/instances/:instanceId/delegate", authorize("workflow.execute"), WorkflowController.delegate);
 router.post("/instances/:instanceId/reassign", authorize("workflow.execute"), WorkflowController.reassign);
 router.post("/instances/:instanceId/reject", authorize("workflow.execute"), WorkflowController.reject);
+router.post("/instances/:instanceId/return-for-correction", authorize("workflow.execute"), WorkflowController.returnForCorrection);
 router.post("/instances/:instanceId/cancel", authorize("workflow.execute"), WorkflowController.cancel);
-router.post("/instances/:instanceId/resubmit", authorize("workflow.execute"), WorkflowController.resubmitInstance);
+router.post("/instances/:instanceId/resubmit", WorkflowController.resubmitInstance);
 // Workflow steps
 router.post("/:id/steps", authorize("workflow.update"), WorkflowController.addStep);
 router.patch("/:id/steps/:stepId", authorize("workflow.update"), WorkflowController.updateStep);

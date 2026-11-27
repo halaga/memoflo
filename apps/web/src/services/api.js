@@ -423,6 +423,12 @@ export const api = {
             body: JSON.stringify(payload),
         });
     },
+    updateMemoCorrection(id, payload) {
+        return request(`/memos/${id}/correction`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+        });
+    },
     submitMemo(id) {
         return request(`/memos/${id}/submit`, { method: "POST" });
     },
@@ -513,6 +519,12 @@ export const api = {
     },
     rejectWorkflow(instanceId, comment = "") {
         return request(`/workflow/instances/${instanceId}/reject`, {
+            method: "POST",
+            body: JSON.stringify({ comment }),
+        });
+    },
+    returnWorkflowForCorrection(instanceId, comment = "") {
+        return request(`/workflow/instances/${instanceId}/return-for-correction`, {
             method: "POST",
             body: JSON.stringify({ comment }),
         });

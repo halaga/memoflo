@@ -57,6 +57,12 @@ class MemoController {
             next(error);
         }
     }
+    async updateCorrection(req, res, next) {
+        try {
+            const memo = await MemoService.updateReturnedMemo(req.params.id, req.user.company, req.body, req.user.id);
+            res.json({ success: true, data: memo });
+        } catch (error) { next(error); }
+    }
     async update(req, res, next) {
         try {
             const memo = await MemoService.updateMemo(req.params.id, req.user.company, req.body, req.user.id);

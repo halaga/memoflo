@@ -9,10 +9,8 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
-    canAct: {
-        type: Boolean,
-        default: false,
-    },
+    canAct: { type: Boolean, default: false },
+    canResubmit: { type: Boolean, default: false },
     employees: {
         type: Array,
         default: () => [],
@@ -27,6 +25,7 @@ const assignmentReason = ref("");
 const emit = defineEmits([
     "approve",
     "reject",
+    "return-for-correction",
     "cancel",
     "resubmit",
     "delegate",
@@ -35,6 +34,7 @@ const emit = defineEmits([
 const status = computed(() => String(props.instance?.status || "").toLowerCase());
 const isRunning = computed(() => ["pending", "running"].includes(status.value));
 const isRejected = computed(() => status.value === "rejected");
+const isReturned = computed(() => status.value === "returned");
 </script>
 
 <template>
@@ -69,6 +69,14 @@ const isRejected = computed(() => status.value === "rejected");
     </button>
     <button
       v-if="isRunning && canAct"
+      class="btn btn-warning"
+      :disabled="loading"
+      @click="emit('return-for-correction')"
+    >
+      Return for Correction
+    </button>
+    <button
+      v-if="isRunning && canAct"
       class="btn btn-secondary"
       :disabled="loading"
       @click="emit('cancel')"
@@ -76,12 +84,12 @@ const isRejected = computed(() => status.value === "rejected");
       Cancel
     </button>
     <button
-      v-if="isRejected"
+      v-if="(isRejected || isReturned) && canResubmit"
       class="btn btn-primary"
       :disabled="loading"
       @click="emit('resubmit')"
     >
-      Resubmit
+      Correct & Resubmit
     </button>
   </div>
   <div v-if="isRunning && canAct" class="workflow-assignment-tools">

@@ -36,6 +36,12 @@ const employeePositionIds = computed(() => {
     const position = employee?.position;
     return position ? [String(position?._id || position)] : [];
 });
+const canResubmit = computed(() => {
+    if (!memo.value || !instance.value || !employee?._id) return false;
+    if (!["rejected", "returned"].includes(String(instance.value.status || "").toLowerCase())) return false;
+    const ownerId = memo.value.createdBy?._id || memo.value.createdBy;
+    return ownerId && String(ownerId) === String(employee._id);
+});
 const canAct = computed(() => {
     if (!memo.value || !instance.value)
         return false;
@@ -155,6 +161,24 @@ async function reject() {
         workflowLoading.value = false;
     }
 }
+async function returnForCorrection() {
+    if (!instance.value?._id) return;
+    if (!comment.value.trim()) {
+        actionError.value = "Add a comment explaining what must be corrected before returning this memo.";
+        return;
+    }
+    workflowLoading.value = true;
+    actionError.value = "";
+    try {
+        await api.returnWorkflowForCorrection(instance.value._id, comment.value.trim());
+        comment.value = "";
+        await load();
+    } catch (err) {
+        actionError.value = err.message || "Unable to return this memo for correction.";
+    } finally {
+        workflowLoading.value = false;
+    }
+}
 async function cancel() {
     if (!instance.value?._id)
         return;
@@ -174,22 +198,9 @@ async function cancel() {
         workflowLoading.value = false;
     }
 }
-async function resubmit() {
-    if (!instance.value?._id)
-        return;
-    workflowLoading.value = true;
-    actionError.value = "";
-    try {
-        await api.resubmitWorkflow(instance.value._id, comment.value.trim());
-        comment.value = "";
-        await load();
-    }
-    catch (err) {
-        actionError.value = err.message;
-    }
-    finally {
-        workflowLoading.value = false;
-    }
+function openCorrectionEditor() {
+    if (!canResubmit.value || !memo.value?._id) return;
+    router.push({ path: "/memos/create", query: { edit: memo.value._id } });
 }
 function chooseFile(event) {
     selectedFile.value = event.target.files?.[0] || null;
@@ -294,6 +305,9 @@ onMounted(load);
       </button>
       <button class="btn btn-secondary btn-small" type="button" @click="goToSection('memo-history')">
         History
+      </button>
+      <button v-if="canResubmit" class="btn btn-primary btn-small" type="button" @click="openCorrectionEditor">
+        Correct & Resubmit
       </button>
       <button class="btn btn-secondary btn-small" type="button" @click="goToSection('memo-workflow')">
         Workflow
@@ -510,12 +524,14 @@ onMounted(load);
             :instance="instance"
             :loading="workflowLoading"
             :can-act="canAct"
+            :can-resubmit="canResubmit"
             :employees="workflowEmployees"
             :assignment-loading="assignmentLoading"
             @approve="approve"
             @reject="reject"
+            @return-for-correction="returnForCorrection"
             @cancel="cancel"
-            @resubmit="resubmit"
+            @resubmit="openCorrectionEditor"
             @delegate="changeAssignment('delegate', $event)"
             @reassign="changeAssignment('reassign', $event)"
            />

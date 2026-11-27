@@ -12,15 +12,18 @@ const props = defineProps({
 });
 const orderedSteps = computed(() => [...props.steps].sort((a, b) => Number(a.order || 0) - Number(b.order || 0)));
 function stepPosition(step) {
-    return (step.position?.title ||
+    return (step.positionTitle ||
+        step.position?.title ||
         step.position?.designation?.name ||
         step.position?.code ||
         "Unassigned");
 }
 function stepOccupant(step) {
-    return (step.position?.occupant?.firstName
-        ? `${step.position.occupant.firstName} ${step.position.occupant.lastName || ""}`
-        : "No occupant");
+    if (step.position?.occupant?.firstName) {
+        return `${step.position.occupant.firstName} ${step.position.occupant.lastName || ""}`;
+    }
+    if (step.assignmentRule === "beneficiary_sbu_head") return "Resolved from the request's Beneficiary SBU";
+    return step.positionTitle ? "Resolved when stage becomes active" : "No occupant";
 }
 function isCurrent(step) {
     return (props.currentStep &&

@@ -197,6 +197,7 @@ class WorkflowRepository {
             .populate({ path: "startedBy", match: { company: companyId } })
             .populate({ path: "completedBy", match: { company: companyId } })
             .populate({ path: "rejectedBy", match: { company: companyId } })
+            .populate({ path: "returnedBy", match: { company: companyId } })
             .populate({ path: "cancelledBy", match: { company: companyId } });
     }
     async findInstanceByResource(companyId, resourceType, resourceId) {
@@ -272,6 +273,7 @@ class WorkflowRepository {
             .populate({ path: "currentEmployee", match: { company: companyId } })
             .populate({ path: "completedBy", match: { company: companyId } })
             .populate({ path: "rejectedBy", match: { company: companyId } })
+            .populate({ path: "returnedBy", match: { company: companyId } })
             .populate({ path: "cancelledBy", match: { company: companyId } });
     }
 }

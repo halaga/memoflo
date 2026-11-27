@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, normalizeList } from "../../services/api";
 
@@ -13,6 +13,9 @@ const ccQuery = ref("");
 const loading = ref(false);
 const loadingData = ref(true);
 const error = ref("");
+const correctionMemo = ref(null);
+const editMemoId = computed(() => String(route.query.edit || ""));
+const isCorrectionEdit = computed(() => Boolean(editMemoId.value));
 const serviceFieldValues = ref({});
 const selectedService = computed(() =>
     services.value.find((service) => String(service._id) === String(form.value.businessService)) || null
@@ -113,6 +116,43 @@ async function searchPeople(target) {
     }
 }
 
+async function loadCorrectionMemo() {
+    if (!editMemoId.value) return;
+    const result = await api.getMemo(editMemoId.value);
+    const existing = result?.data || result?.memo || result;
+    if (!existing?._id || !["Returned for Correction", "Rejected"].includes(existing.status)) {
+        throw new Error("This memo is not awaiting correction.");
+    }
+    if (existing.memoType !== "approval") throw new Error("Only Approval Memos can be corrected here.");
+    correctionMemo.value = existing;
+    const people = [...(existing.recipients || []), ...(existing.ccRecipients || [])].filter((person) => person && typeof person === "object" && person._id);
+    const knownPeople = new Map(employees.value.map((person) => [String(person._id), person]));
+    people.forEach((person) => knownPeople.set(String(person._id), person));
+    employees.value = [...knownPeople.values()];
+    const serviceId = existing.businessService?._id || existing.businessService || "";
+    form.value = {
+        ...form.value,
+        memoType: "approval",
+        title: existing.title || "",
+        priority: existing.priority || "Normal",
+        body: existing.body || "",
+        recipients: (existing.recipients || []).map((person) => String(person?._id || person)),
+        ccRecipients: (existing.ccRecipients || []).map((person) => String(person?._id || person)),
+        requestingSbu: String(existing.requestingSbu?._id || existing.requestingSbu || ""),
+        beneficiarySBU: String(existing.beneficiarySBU?._id || existing.beneficiarySBU || ""),
+        businessJustification: existing.businessJustification || "",
+        requiredCompletionDate: existing.requiredCompletionDate ? new Date(existing.requiredCompletionDate).toISOString().slice(0, 10) : "",
+        financialDetails: { ...form.value.financialDetails, ...(existing.financialDetails || {}) },
+    };
+    await nextTick();
+    form.value.businessService = String(serviceId);
+    await nextTick();
+    form.value.requisitionType = existing.requisitionType || "";
+    const service = services.value.find((item) => String(item._id) === String(serviceId));
+    if (service?.financialRequired) form.value.financialDetails.required = true;
+    serviceFieldValues.value = { ...(existing.submissionDetails?.serviceFields || {}) };
+}
+
 async function loadFormData() {
     loadingData.value = true;
     error.value = "";
@@ -147,6 +187,7 @@ async function loadFormData() {
             const person = employees.value.find((item) => String(item._id) === String(route.query.recipient));
             if (person) form.value.recipients = [person._id];
         }
+        await loadCorrectionMemo();
     } catch (err) {
         error.value = err.message || "Unable to load memo setup data.";
     } finally {
@@ -235,6 +276,11 @@ async function saveDraft() {
     }
     loading.value = true;
     try {
+        if (isCorrectionEdit.value) {
+            await api.updateMemoCorrection(editMemoId.value, payload(true));
+            router.push(`/memos/${editMemoId.value}`);
+            return;
+        }
         const result = await api.createMemo(payload(true));
         const memo = result?.data || result?.memo || result;
         if (!memo?._id) throw new Error("Draft was saved but no memo ID was returned.");
@@ -255,6 +301,14 @@ async function submit() {
     }
     loading.value = true;
     try {
+        if (isCorrectionEdit.value) {
+            await api.updateMemoCorrection(editMemoId.value, payload(false));
+            const oldInstanceId = correctionMemo.value?.workflowInstance?._id || correctionMemo.value?.workflowInstance;
+            if (!oldInstanceId) throw new Error("The memo has no previous workflow instance to resubmit.");
+            await api.resubmitWorkflow(oldInstanceId, "Requester submitted the requested corrections.");
+            router.push(`/memos/${editMemoId.value}`);
+            return;
+        }
         const created = await api.createMemo(payload(true));
         const draft = created?.data || created?.memo || created;
         if (!draft?._id) throw new Error("Memo draft was created but no memo ID was returned.");
@@ -262,7 +316,7 @@ async function submit() {
         const memo = result?.data || result?.memo || result;
         router.push(`/memos/${memo?._id || draft._id}`);
     } catch (err) {
-        error.value = `${err.message || "Submission failed."} Your draft is preserved; you can reopen it and retry.`;
+        error.value = `${err.message || "Submission failed."} ${isCorrectionEdit.value ? "Your corrections remain saved; you can retry resubmission." : "Your draft is preserved; you can reopen it and retry."}`;
     } finally {
         loading.value = false;
     }
@@ -276,8 +330,8 @@ onMounted(loadFormData);
   <div class="page-header">
     <div>
       <span class="page-kicker">MEMO</span>
-      <h1>Create Memo</h1>
-      <p>Use one composer for direct communication and formal business requests.</p>
+      <h1>{{ isCorrectionEdit ? "Correct Memo" : "Create Memo" }}</h1>
+      <p>{{ isCorrectionEdit ? "Update the requested details, then resubmit this Approval Memo for review." : "Use one composer for direct communication and formal business requests." }}</p>
     </div>
     <button class="btn btn-secondary" type="button" @click="router.push('/memos')">Back to memos</button>
   </div>
@@ -442,10 +496,10 @@ onMounted(loadFormData);
       </label>
 
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" @click="router.push('/memos')">Cancel</button>
-        <button type="button" class="btn btn-secondary" :disabled="loading" @click="saveDraft">Save draft</button>
+        <button type="button" class="btn btn-secondary" :disabled="loading" @click="router.push(isCorrectionEdit ? `/memos/${editMemoId}` : '/memos')">Cancel</button>
+        <button type="button" class="btn btn-secondary" :disabled="loading" @click="saveDraft">{{ isCorrectionEdit ? "Save corrections" : "Save draft" }}</button>
         <button type="submit" class="btn btn-primary" :disabled="loading">
-          {{ loading ? "Submitting…" : "Submit" }}
+          {{ loading ? "Submitting…" : (isCorrectionEdit ? "Save & Resubmit" : "Submit") }}
         </button>
       </div>
     </form>

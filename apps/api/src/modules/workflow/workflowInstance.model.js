@@ -17,6 +17,14 @@ const workflowInstanceSchema = new mongoose.Schema({
         type: Number,
         default: 1,
         min: 1,
+        immutable: true,
+    },
+    // Immutable copy of the definition used when this run began. Historical
+    // instances remain readable even after the live template is edited.
+    workflowSnapshot: {
+        type: mongoose.Schema.Types.Mixed,
+        default: null,
+        immutable: true,
     },
     resourceType: {
         type: String,
@@ -51,6 +59,7 @@ const workflowInstanceSchema = new mongoose.Schema({
             "running",
             "completed",
             "rejected",
+            "returned",
             "cancelled",
         ],
         default: "pending",
@@ -83,6 +92,10 @@ const workflowInstanceSchema = new mongoose.Schema({
         ref: "Employee",
         default: null,
     },
+    returnedAt: { type: Date, default: null },
+    returnedBy: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+    returnedFromStep: { type: mongoose.Schema.Types.ObjectId, ref: "WorkflowStep", default: null },
+    returnReason: { type: String, trim: true, maxlength: 4000, default: "" },
     cancelledAt: {
         type: Date,
         default: null,

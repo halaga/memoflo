@@ -294,8 +294,8 @@ await validateWorkflowPosition(companyId, payload.position !== undefined ? paylo
         if (!instance) {
             throw new Error("Workflow instance not found");
         }
-        if (instance.status !== "rejected") {
-            throw new Error("Only rejected workflow instances can be resubmitted");
+        if (!["rejected", "returned"].includes(instance.status)) {
+            throw new Error("Only rejected or returned workflow instances can be resubmitted");
         }
         return WorkflowEngine.resubmit({
             companyId,

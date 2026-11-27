@@ -15,10 +15,8 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
-    canAct: {
-        type: Boolean,
-        default: false,
-    },
+    canAct: { type: Boolean, default: false },
+    canResubmit: { type: Boolean, default: false },
     employees: {
         type: Array,
         default: () => [],
@@ -31,12 +29,15 @@ const props = defineProps({
 const emit = defineEmits([
     "approve",
     "reject",
+    "return-for-correction",
     "cancel",
     "resubmit",
     "delegate",
     "reassign",
 ]);
-const steps = computed(() => props.workflow?.steps || []);
+const steps = computed(() => props.instance?.workflowSnapshot?.steps?.length
+    ? props.instance.workflowSnapshot.steps
+    : (props.workflow?.steps || []));
 const currentStep = computed(() => props.instance?.currentStep || null);
 const currentPosition = computed(() => props.instance?.currentPosition ||
     currentStep.value?.position ||
@@ -87,7 +88,7 @@ const occupantName = computed(() => {
           Current step
         </span>
         <strong>
-          {{ currentStep?.name || "Completed" }}
+          {{ currentStep?.name || (String(instance.status || "").toLowerCase() === "returned" ? "Returned to requester" : "Completed") }}
         </strong>
       </div>
       <div>
@@ -115,10 +116,12 @@ const occupantName = computed(() => {
       :instance="instance"
       :loading="loading"
       :can-act="canAct"
+      :can-resubmit="canResubmit"
       :employees="employees"
       :assignment-loading="assignmentLoading"
       @approve="emit('approve')"
       @reject="emit('reject')"
+      @return-for-correction="emit('return-for-correction')"
       @cancel="emit('cancel')"
       @resubmit="emit('resubmit')"
       @delegate="emit('delegate', $event)"

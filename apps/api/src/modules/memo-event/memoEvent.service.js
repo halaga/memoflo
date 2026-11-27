@@ -3,6 +3,7 @@ const SAFE_METADATA_KEYS = new Set([
     "referenceNo",
     "workflow",
     "workflowInstance",
+    "previousWorkflowInstance",
     "stepOrder",
     "stepName",
     "action",

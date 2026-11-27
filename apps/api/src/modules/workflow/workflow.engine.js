@@ -3,11 +3,32 @@ import WorkflowResolver from "./workflow.resolver.js";
 import Memo from "../memo/memo.model.js";
 import Bill from "../billing/bill.model.js";
 import WorkflowInstance from "./workflowInstance.model.js";
-import WorkflowStep from "./workflowStep.model.js";
 import Position from "../position/position.model.js";
 import Employee from "../employee/employee.model.js";
 import NotificationService from "../notification/notification.service.js";
 import MemoEventService from "../memo-event/memoEvent.service.js";
+
+function buildWorkflowSnapshot(workflow, steps = []) {
+    return {
+        workflowId: String(workflow._id),
+        name: workflow.name,
+        code: workflow.code,
+        version: Number(workflow.version || 1),
+        capturedAt: new Date(),
+        steps: steps.map((step) => ({
+            _id: String(step._id),
+            order: step.order,
+            name: step.name,
+            action: step.action,
+            positionId: step.position?._id ? String(step.position._id) : (step.position ? String(step.position) : null),
+            positionTitle: step.position?.title || (step.assignmentRule === "beneficiary_sbu_head" ? "Head of SBU (Beneficiary SBU)" : ""),
+            assignmentRule: step.assignmentRule || "fixed_position",
+            required: step.required !== false,
+            allowDelegate: step.allowDelegate === true,
+        })),
+    };
+}
+
 class WorkflowEngine {
     async resolveStepAssignment(companyId, step, resourceId) {
         if (!step) return null;
@@ -111,7 +132,8 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             }
             throw new Error("A workflow instance already exists for this resource");
         }
-        const firstStep = await WorkflowRepository.findFirstStep(companyId, workflowId);
+        const workflowSteps = await WorkflowRepository.findSteps(companyId, workflowId);
+        const firstStep = workflowSteps[0];
         if (!firstStep) {
             throw new Error("Workflow has no active steps");
         }
@@ -124,6 +146,7 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 company: companyId,
                 workflow: workflowId,
                 workflowVersion: workflow.version || 1,
+                workflowSnapshot: buildWorkflowSnapshot(workflow, workflowSteps),
                 resourceType: normalizedResourceType,
                 resourceId,
                 currentStep: firstStep._id,
@@ -408,6 +431,48 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
         }
         return updatedInstance;
     }
+    async returnForCorrection(companyId, instanceId, userId = null, comment = "") {
+        const reason = String(comment || "").trim();
+        if (!reason) throw new Error("A correction reason is required.");
+        const instance = await WorkflowRepository.findInstance(instanceId, companyId);
+        if (!instance) throw new Error("Workflow instance not found");
+        if (instance.status !== "running") throw new Error(`Workflow cannot be returned from status \"${instance.status}\"`);
+        await this.authorizeCurrentEmployee(instance, userId);
+        const returnedAt = new Date();
+        const updatedInstance = await WorkflowRepository.updateInstance(instanceId, companyId, {
+            status: "returned",
+            returnedAt,
+            returnedBy: userId,
+            returnedFromStep: instance.currentStep?._id || instance.currentStep || null,
+            returnReason: reason,
+            currentStep: null,
+            currentPosition: null,
+            currentEmployee: null,
+        });
+        await this.syncResource(companyId, instance.resourceType, instance.resourceId, {
+            status: "Returned for Correction",
+            currentStep: null,
+            currentApprover: null,
+            workflowInstance: instance._id,
+        });
+        if (instance.resourceType === "memo") {
+            await MemoEventService.record({
+                company: companyId,
+                memo: instance.resourceId,
+                actor: userId,
+                type: "workflow.returned_for_correction",
+                title: "Memo returned for correction",
+                description: `${instance.currentStep?.name || "Current workflow step"} returned the memo to its requester for correction.`,
+                fromStatus: "Pending",
+                toStatus: "Returned for Correction",
+                workflowStep: instance.currentStep?._id || null,
+                comment: reason,
+                metadata: { workflow: instance.workflow._id, workflowInstance: instance._id },
+            });
+            await this.notifyMemoOwner(companyId, instance.resourceId, "Memo returned for correction", reason, `/memos/${instance.resourceId}`);
+        }
+        return updatedInstance;
+    }
     async cancel(companyId, instanceId, userId = null, comment = "") {
         const instance = await WorkflowRepository.findInstance(instanceId, companyId);
         if (!instance) {
@@ -454,94 +519,69 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
         return updatedInstance;
     }
     async resubmit({ companyId, instanceId, employeeId, comment = "" }) {
-const oldInstance = await WorkflowInstance.findOne({
-    _id: instanceId,
-    company: companyId,
-    isActive: true,
-    deletedAt: null
-});
-        if (!oldInstance) {
-            throw new Error("Workflow instance not found");
-        }
-        if (oldInstance.status !== "rejected") {
-            throw new Error("Only rejected workflow instances can be resubmitted");
-        }
-        if (oldInstance.resourceType !== "memo") {
-            throw new Error("Only memo workflows can currently be resubmitted");
-        }
-const memo = await Memo.findOne({
-    _id: oldInstance.resourceId,
-    company: companyId,
-    isActive: true,
-    deletedAt: null
-}).select("_id beneficiarySBU requestingSbu").lean();
-        if (!memo)
-            throw new Error("Memo not found in this company");
-        const workflow = await WorkflowRepository.findById(oldInstance.workflow, companyId);
-        if (!workflow)
-            throw new Error("Workflow not found in this company");
-        const firstStep = await WorkflowStep.findOne({
-            company: companyId,
-            workflow: workflow._id,
-            order: 1,
-            isActive: true,
-        }).populate({ path: "position", match: { company: companyId } });
-        if (!firstStep) {
-            throw new Error("Workflow has no active starting step");
-        }
-        let currentPosition = null;
-        let currentEmployee = null;
-        const resolved = await this.resolveStepAssignment(companyId, firstStep, oldInstance.resourceId);
-        if (resolved) {
-            currentPosition = resolved.position;
-            currentEmployee = resolved.employee;
-        }
-        const newInstance = await WorkflowInstance.create({
-            company: oldInstance.company,
-            workflow: oldInstance.workflow,
-            workflowVersion: workflow.version || 1,
-            resourceType: oldInstance.resourceType,
-            resourceId: oldInstance.resourceId,
-            currentStep: firstStep._id,
-            currentPosition: currentPosition?._id || null,
-            currentEmployee: currentEmployee?._id || null,
-            status: "running",
-            startedBy: employeeId,
-            startedAt: new Date(),
+        const oldInstance = await WorkflowInstance.findOne({
+            _id: instanceId, company: companyId, isActive: true, deletedAt: null,
         });
+        if (!oldInstance) throw new Error("Workflow instance not found");
+        if (!["rejected", "returned"].includes(oldInstance.status)) {
+            throw new Error("Only rejected or returned workflow instances can be resubmitted");
+        }
+        if (oldInstance.resourceType !== "memo") throw new Error("Only memo workflows can currently be resubmitted");
+        const memo = await Memo.findOne({
+            _id: oldInstance.resourceId, company: companyId, isActive: true, deletedAt: null,
+        }).select("_id createdBy beneficiarySBU requestingSbu").lean();
+        if (!memo) throw new Error("Memo not found in this company");
+        if (String(memo.createdBy) !== String(employeeId)) {
+            throw new Error("Only the employee who submitted this memo can resubmit it after correction.");
+        }
+        const workflow = await WorkflowRepository.findById(oldInstance.workflow, companyId);
+        if (!workflow || !workflow.active) throw new Error("The memo's workflow is no longer active. Ask an administrator to review its configuration.");
+        const workflowSteps = await WorkflowRepository.findSteps(companyId, workflow._id);
+        const firstStep = workflowSteps[0];
+        if (!firstStep) throw new Error("Workflow has no active starting step");
+        const resolved = await this.resolveStepAssignment(companyId, firstStep, oldInstance.resourceId);
+        const currentPosition = resolved?.position?._id || null;
+        const currentEmployee = resolved?.employee?._id || null;
+        let newInstance;
+        try {
+            newInstance = await WorkflowInstance.create({
+                company: oldInstance.company,
+                workflow: oldInstance.workflow,
+                workflowVersion: workflow.version || 1,
+                workflowSnapshot: buildWorkflowSnapshot(workflow, workflowSteps),
+                resourceType: oldInstance.resourceType,
+                resourceId: oldInstance.resourceId,
+                currentStep: firstStep._id,
+                currentPosition,
+                currentEmployee,
+                status: "running",
+                startedBy: employeeId,
+                startedAt: new Date(),
+            });
+        } catch (error) {
+            if (error?.code === 11000) {
+                const activeInstance = await WorkflowRepository.findInstanceByResource(companyId, oldInstance.resourceType, oldInstance.resourceId);
+                if (activeInstance) return WorkflowRepository.findInstance(activeInstance._id, companyId);
+            }
+            throw error;
+        }
         await this.syncResource(oldInstance.company, "memo", oldInstance.resourceId, {
-            workflow: oldInstance.workflow,
-            workflowInstance: newInstance._id,
-            currentStep: firstStep.order,
-            currentApprover: currentEmployee?._id || null,
-            status: "Pending",
+            workflow: oldInstance.workflow, workflowInstance: newInstance._id,
+            currentStep: firstStep.order, currentApprover: currentEmployee, status: "Pending",
         });
         await MemoEventService.record({
-            company: oldInstance.company,
-            memo: oldInstance.resourceId,
-            actor: employeeId,
-            type: "workflow.resubmitted",
-            title: "Workflow resubmitted",
-            description: `The memo was resubmitted to ${firstStep.name}.`,
-            fromStatus: "Rejected",
-            toStatus: "Pending",
-            workflowStep: firstStep._id,
-            comment: comment || null,
-            metadata: {
-                workflow: oldInstance.workflow,
-                workflowInstance: newInstance._id,
-                stepOrder: firstStep.order,
-                stepName: firstStep.name,
-            },
+            company: oldInstance.company, memo: oldInstance.resourceId, actor: employeeId,
+            type: "workflow.resubmitted", title: "Workflow resubmitted",
+            description: `The corrected memo was resubmitted to ${firstStep.name}.`,
+            fromStatus: oldInstance.status === "returned" ? "Returned for Correction" : "Rejected",
+            toStatus: "Pending", workflowStep: firstStep._id, comment: comment || null,
+            metadata: { workflow: oldInstance.workflow, previousWorkflowInstance: oldInstance._id, workflowInstance: newInstance._id, stepOrder: firstStep.order, stepName: firstStep.name },
         });
         if (currentEmployee) {
             await this.notify({
-                company: oldInstance.company,
-                recipient: currentEmployee._id,
-                title: "Workflow resubmitted",
-                message: "A rejected memo workflow has been resubmitted and requires action.",
-                link: `/memos/${oldInstance.resourceId}`,
-                createdBy: employeeId,
+                company: oldInstance.company, recipient: currentEmployee,
+                title: "Workflow resubmitted", message: "A corrected memo has been resubmitted and requires action.",
+                link: `/memos/${oldInstance.resourceId}`, createdBy: employeeId,
             });
         }
         return WorkflowRepository.findInstance(newInstance._id, oldInstance.company);

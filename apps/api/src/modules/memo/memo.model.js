@@ -82,6 +82,7 @@ const memoSchema = new mongoose.Schema({
             "In Review",
             "Approved",
             "Rejected",
+            "Returned for Correction",
             "Completed",
             "Cancelled",
         ],

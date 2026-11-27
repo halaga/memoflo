@@ -295,31 +295,67 @@ class MemoService {
         return memo;
     }
 
-    async updateMemo(id, companyId, payload, actorId) {
+    async updateMemo(id, companyId, payload, actorId, allowCorrection = false) {
         const existing = await MemoRepository.findById(id, companyId);
         if (!existing) throw serviceError("Memo not found.", 404);
-        if (existing.status !== "Draft") throw serviceError("Only drafts can be edited.");
-        const allowed = [
+        const isCorrection = allowCorrection && ["Returned for Correction", "Rejected"].includes(existing.status);
+        if (existing.status !== "Draft" && !isCorrection) throw serviceError("Only drafts or returned/rejected requests can be edited.");
+        if (isCorrection) {
+            if (existing.memoType !== "approval") throw serviceError("Only Approval Memos can be corrected through the workflow.");
+            if (String(existing.createdBy?._id || existing.createdBy) !== String(actorId)) {
+                throw serviceError("Only the employee who submitted this memo can make corrections.", 403);
+            }
+        }
+        const draftAllowed = [
             "title", "body", "priority", "recipients", "ccRecipients",
             "businessService", "requisitionType", "requestingSbu", "beneficiarySBU",
             "submissionDetails", "businessJustification", "requiredCompletionDate", "financialDetails",
         ];
+        const correctionAllowed = [
+            "title", "body", "priority", "requestingSbu", "beneficiarySBU",
+            "submissionDetails", "businessJustification", "requiredCompletionDate", "financialDetails",
+        ];
+        const allowed = isCorrection ? correctionAllowed : draftAllowed;
         const updates = Object.fromEntries(Object.entries(payload).filter(([key]) => allowed.includes(key)));
         if (existing.memoType === "simple") {
             updates.recipients = (await this.resolvePeople(updates.recipients || existing.recipients, companyId, "recipients")).map((person) => person._id);
             updates.ccRecipients = (await this.resolvePeople(updates.ccRecipients || existing.ccRecipients, companyId, "CC recipients")).map((person) => person._id);
+        }
+        if (isCorrection) {
+            const service = await BusinessService.findOne({
+                _id: existing.businessService,
+                company: companyId,
+                active: true,
+                isActive: true,
+                deletedAt: null,
+            }).lean();
+            if (!service) throw serviceError("The Business Service on this memo is no longer available. Contact an administrator.", 409);
+            const requisitionType = existing.requisitionType;
+            const allowedTypes = service.allowedRequisitionTypes || service.requisitionTypes || [];
+            if (allowedTypes.length && !allowedTypes.includes(requisitionType)) {
+                throw serviceError("The original Requisition Type is no longer available for this Business Service.", 409);
+            }
+            const serviceFields = updates.submissionDetails?.serviceFields ?? existing.submissionDetails?.serviceFields ?? {};
+            this.validateServiceFields(service, serviceFields);
+            const financialDetails = updates.financialDetails || existing.financialDetails || {};
+            if (service.financialRequired && (financialDetails.estimatedAmount === undefined || financialDetails.estimatedAmount === null || financialDetails.estimatedAmount === "")) {
+                throw serviceError("Enter the estimated amount required by this Business Service.");
+            }
         }
         const memo = await MemoRepository.update(id, companyId, updates);
         await MemoEventService.record({
             company: companyId,
             memo: memo._id,
             actor: actorId,
-            type: "memo.updated",
-            title: "Draft updated",
-            description: `Draft ${memo.referenceNo} was updated.`,
+            type: isCorrection ? "memo.correction_updated" : "memo.updated",
+            title: isCorrection ? "Memo corrections saved" : "Draft updated",
+            description: isCorrection ? `Corrections were saved for ${memo.referenceNo}.` : `Draft ${memo.referenceNo} was updated.`,
             metadata: { changedFields: Object.keys(updates) },
         });
         return memo;
+    }
+    async updateReturnedMemo(id, companyId, payload, actorId) {
+        return this.updateMemo(id, companyId, payload, actorId, true);
     }
 }
 export default new MemoService();

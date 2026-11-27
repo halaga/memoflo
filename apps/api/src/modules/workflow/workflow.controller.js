@@ -197,6 +197,12 @@ const instance = await WorkflowEngine.reject(req.user.company, req.params.instan
             next(err);
         }
     }
+    async returnForCorrection(req, res, next) {
+        try {
+            const instance = await WorkflowEngine.returnForCorrection(req.user.company, req.params.instanceId, req.user.id, req.body?.comment || "");
+            res.json({ success: true, data: instance });
+        } catch (err) { next(err); }
+    }
     async cancel(req, res, next) {
         try {
 const instance = await WorkflowEngine.cancel(req.user.company, req.params.instanceId, req.user.id, req.body?.comment || "");
