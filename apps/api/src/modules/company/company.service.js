@@ -1,4 +1,5 @@
 import CompanyRepository from "./company.repository.js";
+import SecurityService from "../auth/security.service.js";
 import { ALL_MODULE_IDS, MODULE_CATALOGUE, } from "./module.catalogue.js";
 const DEFAULT_BRANDING = {
     primaryColor: "#2563EB",
@@ -7,7 +8,7 @@ const DEFAULT_BRANDING = {
 // Preserve the signature Ringo already uses. These defaults are deliberately
 // restricted to the RINGO tenant; no other company inherits Ringo assets or links.
 const RINGO_SIGNATURE_DEFAULTS = {
-    bannerUrl: "https://ringo.ng/assets/ringo-banner.png?v=1.1",
+    bannerUrl: "/ringo-banner.webp",
     previewUrl: "/signatures/ringo-banner.gif",
     address: "75, Allen Avenue, Ikeja, Lagos, Nigeria",
     website: "https://ringo.ng",
@@ -23,7 +24,7 @@ function resolveSignature(company) {
     const defaults = isRingo ? RINGO_SIGNATURE_DEFAULTS : {};
 const value = (source, key, fallback = "") => Object.prototype.hasOwnProperty.call(source || {}, key) ? source[key] : fallback;
     return {
-        bannerUrl: value(configured, "bannerUrl", defaults.bannerUrl || ""),
+        bannerUrl: (isRingo && /ringo\.ng\/assets\/ringo-banner/i.test(String(configured.bannerUrl || ""))) ? "/ringo-banner.webp" : value(configured, "bannerUrl", defaults.bannerUrl || ""),
         previewUrl: value(configured, "previewUrl", defaults.previewUrl || ""),
         address: value(configured, "address", defaults.address || company.address || ""),
         website: value(configured, "website", defaults.website || company.website || ""),
@@ -169,6 +170,13 @@ const allowed = ["name", "email", "phone", "website", "industry", "address", "ci
         }
         await CompanyRepository.updateBranding(companyId, cleanedBranding);
         return this.getWorkspace(companyId);
+    }
+    async getSecuritySettings(companyId) {
+        return SecurityService.getSettings(companyId);
+    }
+    async updateSecuritySettings(companyId, settings = {}) {
+        await SecurityService.updateSettings(companyId, settings);
+        return this.getSecuritySettings(companyId);
     }
     async updateSignature(companyId, signature = {}) {
         const allowed = ["bannerUrl", "previewUrl", "address", "website"];

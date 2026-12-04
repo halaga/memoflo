@@ -18,7 +18,7 @@ import ServiceRequestDetailView from "../views/ServiceRequestDetailView.vue";
 import AccessDeniedView from "../views/AccessDeniedView.vue";
 import NotFoundView from "../views/NotFoundView.vue";
 import AnnouncementsView from "../views/AnnouncementsView.vue";
-import { api, getSavedEmployee } from "../services/api";
+import { api, clearSession, getSavedEmployee } from "../services/api";
 function hostname() {
     return window.location.hostname.toLowerCase();
 }
@@ -320,6 +320,12 @@ const routes = [
                 meta: { permission: "inventory.view" },
             },
             {
+                path: "administration/security",
+                name: "security-settings",
+                component: () => import("../views/administration/SecuritySettingsView.vue"),
+                meta: { permission: "company.modules.update" },
+            },
+            {
                 path: "administration/audit",
                 name: "audit-log",
                 component: () => import("../views/administration/AuditLogView.vue"),
@@ -368,7 +374,16 @@ const router = createRouter({
         };
     },
 });
+let isInitialAppNavigation = true;
 router.beforeEach(async (to) => {
+    const isFirstNavigation = isInitialAppNavigation;
+    isInitialAppNavigation = false;
+    if (isFirstNavigation) {
+        if (isFirstNavigation && to.matched.some((record) => record.meta.requiresAuth)) {
+            clearSession();
+            return { name: "login", replace: true, query: { reason: "expired" } };
+        }
+    }
     const token = localStorage.getItem("memoflo_token");
     if (to.name === "root") {
         if (isPlatformHost()) {
@@ -380,23 +395,7 @@ router.beforeEach(async (to) => {
                 replace: true,
             };
         }
-        return token
-            ? {
-                name: "home",
-                replace: true
-            }
-            : {
-                name: "login",
-                replace: true
-            };
-    }
-    if (to.meta.guest &&
-        token &&
-        isTenantHost()) {
-        return {
-            name: "home",
-            replace: true,
-        };
+        return { name: "login", replace: true };
     }
     if (to.matched.some((record) => record.meta.requiresAuth) &&
         !token) {
