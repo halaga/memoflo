@@ -48,6 +48,22 @@ const workflowStepSchema = new mongoose.Schema({
         ref: "Position",
         default: null,
     },
+    // Optional additional positions participating in the same approval stage.
+    // The legacy `position` field remains the primary approver for compatibility.
+    approverPositions: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Position",
+    }],
+    approvalMode: {
+        type: String,
+        enum: ["single", "all", "any", "quorum"],
+        default: "single",
+    },
+    quorumCount: {
+        type: Number,
+        min: 1,
+        default: 1,
+    },
     assignmentRule: {
         type: String,
         enum: ["fixed_position", "beneficiary_sbu_head"],

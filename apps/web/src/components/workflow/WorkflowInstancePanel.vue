@@ -45,6 +45,12 @@ const currentPosition = computed(() => props.instance?.currentPosition ||
 const occupant = computed(() => props.instance?.currentEmployee ||
     currentPosition.value?.occupant ||
     null);
+const approvalProgress = computed(() => {
+    const required = Number(props.instance?.currentApprovalRequired || 1);
+    const received = (props.instance?.currentApprovals || []).length;
+    const mode = props.instance?.currentApprovalMode || "single";
+    return mode === "single" ? "" : `${received} of ${required} approvals received`;
+});
 const occupantName = computed(() => {
     if (!occupant.value)
         return "Unassigned";
@@ -106,6 +112,10 @@ const occupantName = computed(() => {
         <strong>
           {{ occupantName }}
         </strong>
+      </div>
+      <div v-if="approvalProgress">
+        <span class="stat-label">Parallel approval progress</span>
+        <strong>{{ approvalProgress }}</strong>
       </div>
     </div>
     <WorkflowSteps

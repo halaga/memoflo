@@ -19,6 +19,12 @@ async function employeeIdentity(req) {
 }
 
 async function assertServiceAccess(req, businessService, permissions = null) {
+    // IT Support is an employee-facing service, not an administration feature.
+    // Every active tenant employee may log and follow their own tickets.
+    if (String(businessService?.slug || "").toLowerCase() === "it-support") {
+        return;
+    }
+
     const required = businessService.requiredPermissions?.length
         ? businessService.requiredPermissions
         : businessService.slug === "it-request"
@@ -80,6 +86,10 @@ class BusinessServiceController {
             ]);
             const identity = await employeeIdentity(req);
             const visibleServices = businessServices.filter((service) => {
+                // Keep the ticket workspace available to every authenticated
+                // employee; role restrictions apply to administrative services.
+                if (String(service.slug || "").toLowerCase() === "it-support") return true;
+
                 const required = service.requiredPermissions?.length
                     ? service.requiredPermissions
                     : service.slug === "it-request" ? ["memos.create"] : [];

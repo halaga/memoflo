@@ -22,6 +22,12 @@ function buildWorkflowSnapshot(workflow, steps = []) {
             action: step.action,
             positionId: step.position?._id ? String(step.position._id) : (step.position ? String(step.position) : null),
             positionTitle: step.position?.title || (step.assignmentRule === "beneficiary_sbu_head" ? "Head of SBU (Beneficiary SBU)" : ""),
+            approverPositions: (step.approverPositions || []).map((position) => ({
+                id: String(position?._id || position),
+                title: position?.title || "",
+            })),
+            approvalMode: step.approvalMode || "single",
+            quorumCount: Number(step.quorumCount || 1),
             assignmentRule: step.assignmentRule || "fixed_position",
             required: step.required !== false,
             allowDelegate: step.allowDelegate === true,
@@ -56,6 +62,41 @@ class WorkflowEngine {
         }
         if (!step.position) return null;
         return WorkflowResolver.resolvePosition(step.position._id || step.position, companyId);
+    }
+
+    async resolveStepAssignments(companyId, step, resourceId) {
+        if (!step) return [];
+        if (step.assignmentRule === "beneficiary_sbu_head") {
+            const resolved = await this.resolveStepAssignment(companyId, step, resourceId);
+            return resolved ? [resolved] : [];
+        }
+        const positionIds = [
+            ...(step.position ? [step.position._id || step.position] : []),
+            ...(step.approverPositions || []).map((position) => position?._id || position),
+        ].filter(Boolean);
+        const uniqueIds = [...new Set(positionIds.map(String))];
+        if (!uniqueIds.length) return [];
+        return WorkflowResolver.resolvePositions(uniqueIds, companyId);
+    }
+
+    buildApprovalState(step, assignments) {
+        const mode = step.approvalMode || "single";
+        const total = assignments.length;
+        const required = mode === "all"
+            ? total
+            : mode === "any"
+                ? 1
+                : mode === "quorum"
+                    ? Number(step.quorumCount || 1)
+                    : 1;
+        if (mode !== "single" && (!total || required < 1 || required > total)) {
+            throw new Error(`The ${step.name} stage has an invalid parallel approval configuration.`);
+        }
+        return {
+            mode,
+            required,
+            approvers: mode === "single" ? [] : assignments.map((item) => item.employee._id),
+        };
     }
 
     async notify({ company, recipient, title, message, link = "", type = "workflow", createdBy = null, }) {
@@ -137,7 +178,9 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
         if (!firstStep) {
             throw new Error("Workflow has no active steps");
         }
-        const resolved = await this.resolveStepAssignment(companyId, firstStep, resourceId);
+        const assignments = await this.resolveStepAssignments(companyId, firstStep, resourceId);
+        const approvalState = this.buildApprovalState(firstStep, assignments);
+        const resolved = assignments[0] || null;
         const currentPosition = resolved?.position?._id || null;
         const currentEmployee = resolved?.employee?._id || null;
         let instance;
@@ -152,6 +195,12 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 currentStep: firstStep._id,
                 currentPosition,
                 currentEmployee,
+                currentApprovers: approvalState.approvers,
+                currentApprovals: [],
+                approvalVotes: [],
+                currentApprovalMode: approvalState.mode,
+                currentApprovalRequired: approvalState.required,
+                currentApprovalCompletedStep: null,
                 status: "running",
                 startedBy: userId,
                 startedAt: new Date(),
@@ -190,15 +239,16 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 },
             });
         }
-        if (currentEmployee) {
+        const initialRecipients = approvalState.mode === "single"
+            ? (currentEmployee ? [currentEmployee] : [])
+            : approvalState.approvers;
+        for (const recipient of initialRecipients) {
             await this.notify({
                 company: companyId,
-                recipient: currentEmployee,
+                recipient,
                 title: "Workflow action required",
                 message: `${workflow.name} is waiting for your ${firstStep.action} action.`,
-                link: normalizedResourceType === "memo"
-                    ? `/memos/${resourceId}`
-                    : "",
+                link: normalizedResourceType === "memo" ? `/memos/${resourceId}` : "",
                 createdBy: userId,
             });
         }
@@ -208,11 +258,17 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
         if (!userId) {
             throw new Error("Authenticated user is required");
         }
+        const parallelApprovers = (instance.currentApprovers || []).map((id) => String(id?._id || id));
+        if (parallelApprovers.length) {
+            if (!parallelApprovers.includes(String(userId))) {
+                throw new Error("You are not authorized to perform this workflow action");
+            }
+            return;
+        }
         if (!instance.currentEmployee) {
             throw new Error("Current workflow step has no assigned employee");
         }
-        const currentEmployeeId = instance.currentEmployee._id ||
-            instance.currentEmployee;
+        const currentEmployeeId = instance.currentEmployee._id || instance.currentEmployee;
         if (String(currentEmployeeId) !== String(userId)) {
             throw new Error("You are not authorized to perform this workflow action");
         }
@@ -229,6 +285,75 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             throw new Error("Workflow instance has no current step");
         }
         await this.authorizeCurrentEmployee(instance, userId);
+        if (instance.currentApprovalMode && instance.currentApprovalMode !== "single") {
+            const currentStepId = instance.currentStep._id || instance.currentStep;
+            const vote = await WorkflowInstance.updateOne({
+                _id: instanceId,
+                company: companyId,
+                status: "running",
+                currentStep: currentStepId,
+                currentApprovers: userId,
+                currentApprovals: { $ne: userId },
+                currentApprovalCompletedStep: { $ne: currentStepId },
+                isActive: true,
+                deletedAt: null,
+            }, {
+                $addToSet: { currentApprovals: userId },
+                $push: {
+                    approvalVotes: {
+                        step: currentStepId,
+                        stepName: instance.currentStep.name,
+                        employee: userId,
+                        decision: "approve",
+                        comment: String(comment || "").trim(),
+                        decidedAt: new Date(),
+                    },
+                },
+            });
+            if (!vote.modifiedCount) {
+                const latest = await WorkflowInstance.findOne({ _id: instanceId, company: companyId }).lean();
+                if ((latest?.currentApprovals || []).some((id) => String(id) === String(userId))) {
+                    throw new Error("You have already approved this workflow stage.");
+                }
+                if (String(latest?.currentApprovalCompletedStep || "") === String(currentStepId)) {
+                    return WorkflowRepository.findInstance(instanceId, companyId);
+                }
+                throw new Error("Your approval could not be recorded. Refresh the workflow and try again.");
+            }
+            const latest = await WorkflowInstance.findOne({ _id: instanceId, company: companyId }).select("currentApprovals currentApprovalRequired currentStep").lean();
+            if (instance.resourceType === "memo") {
+                await MemoEventService.record({
+                    company: companyId,
+                    memo: instance.resourceId,
+                    actor: userId,
+                    type: "workflow.parallel.approval_recorded",
+                    title: "Parallel approval recorded",
+                    description: `An approver recorded approval for ${instance.currentStep.name} (${(latest?.currentApprovals || []).length} of ${Number(latest?.currentApprovalRequired || 1)} required).`,
+                    workflowStep: currentStepId,
+                    comment: comment || null,
+                    metadata: {
+                        workflow: instance.workflow._id,
+                        workflowInstance: instance._id,
+                        approvalMode: instance.currentApprovalMode,
+                        approvalsReceived: (latest?.currentApprovals || []).length,
+                        approvalsRequired: Number(latest?.currentApprovalRequired || 1),
+                    },
+                });
+            }
+            if ((latest?.currentApprovals || []).length < Number(latest?.currentApprovalRequired || 1)) {
+                return WorkflowRepository.findInstance(instanceId, companyId);
+            }
+            const claim = await WorkflowInstance.updateOne({
+                _id: instanceId,
+                company: companyId,
+                status: "running",
+                currentStep: currentStepId,
+                currentApprovalCompletedStep: { $ne: currentStepId },
+                isActive: true,
+                deletedAt: null,
+            }, { $set: { currentApprovalCompletedStep: currentStepId } });
+            if (!claim.modifiedCount) return WorkflowRepository.findInstance(instanceId, companyId);
+        }
         const currentStep = instance.currentStep;
         const currentOrder = currentStep.order;
         const nextStep = await WorkflowRepository.findNextStep(companyId, instance.workflow._id, currentOrder);
@@ -238,6 +363,11 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 currentStep: null,
                 currentPosition: null,
                 currentEmployee: null,
+                currentApprovers: [],
+                currentApprovals: [],
+                currentApprovalMode: "single",
+                currentApprovalRequired: 1,
+                currentApprovalCompletedStep: null,
                 completedAt: new Date(),
                 completedBy: userId,
             });
@@ -273,13 +403,20 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             }
             return completedInstance;
         }
-        const resolved = await this.resolveStepAssignment(companyId, nextStep, instance.resourceId);
+        const nextAssignments = await this.resolveStepAssignments(companyId, nextStep, instance.resourceId);
+        const nextApprovalState = this.buildApprovalState(nextStep, nextAssignments);
+        const resolved = nextAssignments[0] || null;
         const currentPosition = resolved?.position?._id || null;
         const currentEmployee = resolved?.employee?._id || null;
         const updatedInstance = await WorkflowRepository.updateInstance(instanceId, companyId, {
             currentStep: nextStep._id,
             currentPosition,
             currentEmployee,
+            currentApprovers: nextApprovalState.approvers,
+            currentApprovals: [],
+            currentApprovalMode: nextApprovalState.mode,
+            currentApprovalRequired: nextApprovalState.required,
+            currentApprovalCompletedStep: null,
             status: "running",
         });
         await this.syncResource(companyId, instance.resourceType, instance.resourceId, {
@@ -309,15 +446,16 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 },
             });
         }
-        if (currentEmployee) {
+        const nextRecipients = nextApprovalState.mode === "single"
+            ? (currentEmployee ? [currentEmployee] : [])
+            : nextApprovalState.approvers;
+        for (const recipient of nextRecipients) {
             await this.notify({
                 company: companyId,
-                recipient: currentEmployee,
+                recipient,
                 title: "Workflow action required",
                 message: `${instance.workflow.name} is waiting for your ${nextStep.action} action.`,
-                link: instance.resourceType === "memo"
-                    ? `/memos/${instance.resourceId}`
-                    : "",
+                link: instance.resourceType === "memo" ? `/memos/${instance.resourceId}` : "",
                 createdBy: userId,
             });
         }
@@ -341,6 +479,9 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             deletedAt: null,
         }).select("_id firstName lastName").lean();
         if (!target) throw new Error("The selected employee is not active in this company.");
+        if ((instance.currentApprovers || []).length) {
+            throw new Error("Delegation and reassignment must be configured per approver before using a parallel approval stage.");
+        }
         const fromEmployeeId = instance.currentEmployee?._id || instance.currentEmployee;
         if (String(fromEmployeeId) === String(target._id)) throw new Error("Choose a different employee.");
         const updated = await WorkflowRepository.updateInstance(instanceId, companyId, {
@@ -402,6 +543,11 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             currentStep: null,
             currentPosition: null,
             currentEmployee: null,
+            currentApprovers: [],
+            currentApprovals: [],
+            currentApprovalMode: "single",
+            currentApprovalRequired: 1,
+            currentApprovalCompletedStep: null,
         });
         await this.syncResource(companyId, instance.resourceType, instance.resourceId, {
             status: "Rejected",
@@ -539,7 +685,9 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
         const workflowSteps = await WorkflowRepository.findSteps(companyId, workflow._id);
         const firstStep = workflowSteps[0];
         if (!firstStep) throw new Error("Workflow has no active starting step");
-        const resolved = await this.resolveStepAssignment(companyId, firstStep, oldInstance.resourceId);
+        const assignments = await this.resolveStepAssignments(companyId, firstStep, oldInstance.resourceId);
+        const approvalState = this.buildApprovalState(firstStep, assignments);
+        const resolved = assignments[0] || null;
         const currentPosition = resolved?.position?._id || null;
         const currentEmployee = resolved?.employee?._id || null;
         let newInstance;
@@ -554,6 +702,12 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 currentStep: firstStep._id,
                 currentPosition,
                 currentEmployee,
+                currentApprovers: approvalState.approvers,
+                currentApprovals: [],
+                approvalVotes: [],
+                currentApprovalMode: approvalState.mode,
+                currentApprovalRequired: approvalState.required,
+                currentApprovalCompletedStep: null,
                 status: "running",
                 startedBy: employeeId,
                 startedAt: new Date(),
@@ -577,9 +731,12 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             toStatus: "Pending", workflowStep: firstStep._id, comment: comment || null,
             metadata: { workflow: oldInstance.workflow, previousWorkflowInstance: oldInstance._id, workflowInstance: newInstance._id, stepOrder: firstStep.order, stepName: firstStep.name },
         });
-        if (currentEmployee) {
+        const resubmitRecipients = approvalState.mode === "single"
+            ? (currentEmployee ? [currentEmployee] : [])
+            : approvalState.approvers;
+        for (const recipient of resubmitRecipients) {
             await this.notify({
-                company: oldInstance.company, recipient: currentEmployee,
+                company: oldInstance.company, recipient,
                 title: "Workflow resubmitted", message: "A corrected memo has been resubmitted and requires action.",
                 link: `/memos/${oldInstance.resourceId}`, createdBy: employeeId,
             });

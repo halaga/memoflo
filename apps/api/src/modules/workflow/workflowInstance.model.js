@@ -52,6 +52,29 @@ const workflowInstanceSchema = new mongoose.Schema({
         ref: "Employee",
         default: null,
     },
+    // Runtime approval roster for the current stage. Votes are employee IDs,
+    // making duplicate submissions easy to prevent atomically.
+    currentApprovers: [{ type: mongoose.Schema.Types.ObjectId, ref: "Employee" }],
+    currentApprovals: [{ type: mongoose.Schema.Types.ObjectId, ref: "Employee" }],
+    approvalVotes: [{
+        step: { type: mongoose.Schema.Types.ObjectId, ref: "WorkflowStep", required: true },
+        stepName: { type: String, trim: true, default: "" },
+        employee: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", required: true },
+        decision: { type: String, enum: ["approve"], default: "approve" },
+        comment: { type: String, trim: true, maxlength: 4000, default: "" },
+        decidedAt: { type: Date, default: Date.now },
+    }],
+    currentApprovalMode: {
+        type: String,
+        enum: ["single", "all", "any", "quorum"],
+        default: "single",
+    },
+    currentApprovalRequired: { type: Number, min: 1, default: 1 },
+    currentApprovalCompletedStep: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "WorkflowStep",
+        default: null,
+    },
     status: {
         type: String,
         enum: [

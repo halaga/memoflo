@@ -47,8 +47,11 @@ const canAct = computed(() => {
         return false;
     if (!["pending", "running"].includes(String(instance.value.status || "").toLowerCase()))
         return false;
+    const employeeId = String(employee?._id || "");
     const occupantId = instance.value.currentEmployee?._id || instance.value.currentEmployee;
-    return ((occupantId && employee?._id && String(occupantId) === String(employee._id)) ||
+    const parallelApprovers = (instance.value.currentApprovers || []).map((id) => String(id?._id || id));
+    return ((employeeId && parallelApprovers.includes(employeeId)) ||
+        (occupantId && employeeId && String(occupantId) === employeeId) ||
         (currentApproverId.value && employeePositionIds.value.includes(String(currentApproverId.value))));
 });
 async function loadEvents() {

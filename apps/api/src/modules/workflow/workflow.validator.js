@@ -33,8 +33,25 @@ export function validateCreateWorkflowStep(payload) {
     if (!ACTIONS.includes(payload.action)) {
         throw new Error(`Invalid workflow action: ${payload.action}`);
     }
-    if (!payload.position) {
-        throw new Error("Workflow position is required");
+    const approverPositions = Array.isArray(payload.approverPositions)
+        ? [...new Set(payload.approverPositions.filter(Boolean).map((id) => String(id)))]
+        : [];
+    const approvalMode = payload.approvalMode || "single";
+    if (!["single", "all", "any", "quorum"].includes(approvalMode)) {
+        throw new Error("Invalid parallel approval mode");
+    }
+    if (!payload.position && !approverPositions.length) {
+        throw new Error("At least one responsible position is required");
+    }
+    if (approvalMode === "quorum") {
+        const quorum = Number(payload.quorumCount);
+        const available = new Set([
+            ...(payload.position ? [String(payload.position?._id || payload.position)] : []),
+            ...approverPositions,
+        ]).size;
+        if (!Number.isInteger(quorum) || quorum < 1 || quorum > available) {
+            throw new Error("Quorum must be a whole number between 1 and the number of assigned approver positions");
+        }
     }
     if (payload.assignmentRule !== undefined && !["fixed_position", "beneficiary_sbu_head"].includes(payload.assignmentRule)) {
         throw new Error("Invalid workflow assignment rule");

@@ -97,7 +97,6 @@ const routes = [
                 path: "services",
                 name: "services",
                 component: ServicesView,
-                meta: { anyPermission: ["memos.create", "business-services.view", "leave.create", "it-support.view", "signature.view"] },
             },
             {
                 path: "services/:slug",
@@ -409,9 +408,6 @@ router.beforeEach(async (to) => {
         const legacyItSlugs = ["it-maintenance", "software-installation", "internet-subscription", "it-helpdesk", "it-support-maintenance"];
         if (legacyItSlugs.includes(slug)) {
             return { path: "/services/it-request", replace: true };
-        }
-        if (slug === "it-support" && !hasPermission("it-support.view")) {
-            return { name: "access-denied", query: { from: to.fullPath }, replace: true };
         }
         if (slug === "it-request") {
             if (!hasPermission("memos.create")) {

@@ -24,6 +24,9 @@ const stepForm = ref({
     name: "",
     action: "approve",
     position: "",
+    approverPositions: [],
+    approvalMode: "single",
+    quorumCount: 1,
     assignmentRule: "fixed_position",
     required: true,
     allowDelegate: false,
@@ -47,7 +50,15 @@ const actions = [
 const sortedSteps = computed(() => {
     return [...(selectedWorkflow.value?.steps || [])].sort((a, b) => a.order - b.order);
 });
-const unassignedSteps = computed(() => sortedSteps.value.filter((step) => step.assignmentRule !== "beneficiary_sbu_head" && !step.position?.occupant));
+const unassignedSteps = computed(() => sortedSteps.value.filter((step) => {
+    if (step.assignmentRule === "beneficiary_sbu_head") return false;
+    const selectedIds = [step.position?._id || step.position, ...(step.approverPositions || []).map((item) => item?._id || item)].filter(Boolean);
+    if (!selectedIds.length) return true;
+    return selectedIds.some((id) => {
+        const position = positions.value.find((item) => String(item._id) === String(id));
+        return !position?.occupant;
+    });
+}));
 async function load() {
     loading.value = true;
     error.value = "";
@@ -141,6 +152,9 @@ async function openNewStep() {
         name: "",
         action: "approve",
         position: "",
+        approverPositions: [],
+        approvalMode: "single",
+        quorumCount: 1,
         assignmentRule: "fixed_position",
         required: true,
         allowDelegate: false,
@@ -159,6 +173,9 @@ async function editStep(step) {
         name: step.name || "",
         action: step.action || "approve",
         position: step.position?._id || step.position || "",
+        approverPositions: (step.approverPositions || []).map((position) => position?._id || position),
+        approvalMode: step.approvalMode || "single",
+        quorumCount: Number(step.quorumCount || 1),
         assignmentRule: step.assignmentRule || "fixed_position",
         required: step.required !== false,
         allowDelegate: step.allowDelegate === true,
@@ -175,9 +192,17 @@ async function saveStep() {
         error.value = "Step name is required.";
         return;
     }
-    if (!stepForm.value.position) {
-        error.value = "Select a responsible position.";
+    if (!stepForm.value.position && !stepForm.value.approverPositions.length) {
+        error.value = "Select at least one responsible position.";
         return;
+    }
+    if (stepForm.value.approvalMode === "quorum") {
+        const total = stepForm.value.approverPositions.length + (stepForm.value.position ? 1 : 0);
+        const quorum = Number(stepForm.value.quorumCount);
+        if (!Number.isInteger(quorum) || quorum < 1 || quorum > total) {
+            error.value = "Quorum must be between one and the number of selected approver positions.";
+            return;
+        }
     }
     saving.value = true;
     error.value = "";
@@ -489,7 +514,10 @@ onMounted(load);
                   {{ step.action }}
                 </span>
                 <span>
-                  {{ step.position?.occupant ? `${step.position.occupant.firstName} ${step.position.occupant.lastName}` : `${step.position?.title || "Unassigned"} · assign office holder` }}
+                  {{ step.position?.occupant ? `${step.position.occupant.firstName} ${step.position.occupant.lastName}` : `${step.position?.title || "Primary position"} · assign office holder` }}
+                </span>
+                <span v-if="step.approvalMode && step.approvalMode !== 'single'">
+                  {{ step.approvalMode === "quorum" ? `${step.quorumCount} of ${(step.approverPositions || []).length + (step.position ? 1 : 0)} approvals required` : step.approvalMode === "all" ? "All assigned approvers" : "Any assigned approver" }}
                 </span>
                 <span>
                   {{ step.required ? "Required" : "Optional" }}
@@ -590,6 +618,37 @@ onMounted(load);
               {{ position.code ? `— ${position.code}` : "" }}
             </option>
           </select>
+        </label>
+        <label>
+          Additional approver positions
+          <select
+            v-model="stepForm.approverPositions"
+            class="input"
+            multiple
+            size="5"
+          >
+            <option
+              v-for="position in positions.filter((item) => item._id !== stepForm.position)"
+              :key="position._id"
+              :value="position._id"
+            >
+              {{ position.title }}{{ position.code ? ` — ${position.code}` : "" }}
+            </option>
+          </select>
+          <small>Hold Ctrl (Windows) or Command (Mac) to select multiple positions. The responsible position above is also included.</small>
+        </label>
+        <label>
+          Approval rule
+          <select v-model="stepForm.approvalMode" class="input">
+            <option value="single">Single approver (legacy)</option>
+            <option value="all">All assigned approvers</option>
+            <option value="any">Any one assigned approver</option>
+            <option value="quorum">Minimum number (quorum)</option>
+          </select>
+        </label>
+        <label v-if="stepForm.approvalMode === 'quorum'">
+          Required approvals
+          <input v-model.number="stepForm.quorumCount" class="input" type="number" min="1" :max="stepForm.approverPositions.length + (stepForm.position ? 1 : 0)" />
         </label>
         <label>
           Assignment rule

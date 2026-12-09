@@ -35,6 +35,7 @@ const status = computed(() => String(props.instance?.status || "").toLowerCase()
 const isRunning = computed(() => ["pending", "running"].includes(status.value));
 const isRejected = computed(() => status.value === "rejected");
 const isReturned = computed(() => status.value === "returned");
+const isParallel = computed(() => (props.instance?.currentApprovers || []).length > 0);
 </script>
 
 <template>
@@ -57,7 +58,7 @@ const isReturned = computed(() => status.value === "returned");
       :disabled="loading"
       @click="emit('approve')"
     >
-      {{ loading ? "Processing..." : "Approve & Continue" }}
+      {{ loading ? "Processing..." : isParallel ? "Record Approval" : "Approve & Continue" }}
     </button>
     <button
       v-if="isRunning && canAct"
@@ -92,7 +93,7 @@ const isReturned = computed(() => status.value === "returned");
       Correct & Resubmit
     </button>
   </div>
-  <div v-if="isRunning && canAct" class="workflow-assignment-tools">
+  <div v-if="isRunning && canAct && !isParallel" class="workflow-assignment-tools">
     <label>
       Assign current stage to
       <select v-model="selectedEmployeeId" class="input">

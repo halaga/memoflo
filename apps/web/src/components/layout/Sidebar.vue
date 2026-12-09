@@ -22,7 +22,7 @@ const initials = computed(() => `${employee.value?.firstName?.[0] || ""}${employ
 const navigation = [
   { label: "Home", route: "/home", icon: "home" },
   { label: "My Work", route: "/work", icon: "work", any: ["memos.view", "memos.create", "memos.approve", "leave.view", "procurement.view"] },
-  { label: "Services", route: "/services", icon: "services", any: ["memos.create", "business-services.view", "leave.create", "it-support.view", "signature.view"] },
+  { label: "Services", route: "/services", icon: "services" },
   { label: "People", route: "/people", icon: "people", permission: "employees.view" },
   { label: "Company", route: "/company", icon: "company", permission: "administration.view" },
 ];

@@ -131,11 +131,10 @@ function esc(value) {
 return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function cleanPhone(value) { return String(value || '').replace(/\s+/g, '').replace(/[^0-9+]/g, ''); }
-function link(url, platform) {
-    if (!url) return '';
-    const icons = { Website: { glyph: '↗', bg: '#334155' }, Facebook: { glyph: 'f', bg: '#1877F2' }, X: { glyph: '𝕏', bg: '#111827' }, Instagram: { glyph: '◎', bg: '#C13584' }, LinkedIn: { glyph: 'in', bg: '#0A66C2' } };
-    const icon = icons[platform] || icons.Website;
-    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(platform)}" style="display:inline-block;margin:0 5px 4px 0;width:23px;height:23px;line-height:23px;text-align:center;border-radius:50%;background:${icon.bg};color:#ffffff;text-decoration:none;font-family:Arial,sans-serif;font-size:${platform === 'LinkedIn' ? '10px' : '14px'};font-weight:bold;">${icon.glyph}</a>`;
+function link(url, label) {
+    if (!url)
+        return '';
+    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="margin-right:8px;text-decoration:none;color:#0f766e;font-family:Arial,sans-serif;font-size:12px;">${esc(label)}</a>`;
 }
 function generate() {
     const c = company.value;
@@ -144,8 +143,7 @@ function generate() {
     const emailLine = form.value.email ? `✉️ <a href="mailto:${esc(form.value.email)}" style="color:#111827;text-decoration:none;">${esc(form.value.email)}</a><br>` : '';
     const socials = [link(c.website, 'Website'), link(c.socials?.facebook, 'Facebook'), link(c.socials?.x, 'X'), link(c.socials?.instagram,
         'Instagram'), link(c.socials?.linkedin, 'LinkedIn')].join('');
-    const bannerUrl = c.bannerUrl ? new URL(c.bannerUrl, window.location.origin).href : '';
-    const banner = bannerUrl ? `<td style="width:48%;vertical-align:top;"><img src="${esc(bannerUrl)}" style="width:100%;max-width:100%;height:auto;max-height:150px;object-fit:contain;display:block;border-radius:8px;" alt="${esc(c.name)}" /></td>` : '';
+    const banner = c.bannerUrl ? `<td style="width:48%;vertical-align:top;"><img src="${esc(c.bannerUrl)}" style="width:100%;max-width:100%;height:auto;max-height:150px;object-fit:contain;display:block;border-radius:8px;" alt="${esc(c.name)}" /></td>` : '';
     const leftWidth = c.bannerUrl ? '52%' : '100%';
     html.value = `<table cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,sans-serif;font-size:14px;width:100%;max-width:700px;color:#111827;table-layout:fixed;border-collapse:collapse;"><tr><td style="vertical-align:top;padding-right:16px;width:${leftWidth};overflow-wrap:anywhere;"><strong>${esc(form.value.name)}</strong><br>${esc(form.value.title)}<br>${esc(c.name)}<br>${phoneLine}${emailLine}${c.address ? `<br><div>📍 <span style="color:#0f766e;">${esc(c.address)}</span></div>` : ''}${socials ? `<div style="margin-top:10px;">${socials}</div>` : ''}</td>${banner}</tr></table>`;
     try {

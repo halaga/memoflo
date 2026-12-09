@@ -41,7 +41,7 @@ function safeWorkflowUpdates(payload = {}) {
     return Object.fromEntries(allowed.filter((field) => Object.prototype.hasOwnProperty.call(payload, field)).map((field) => [field, payload[field]]));
 }
 function safeStepUpdates(payload = {}) {
-    const allowed = ["name", "action", "position", "assignmentRule", "required", "allowDelegate"];
+    const allowed = ["name", "action", "position", "approverPositions", "approvalMode", "quorumCount", "assignmentRule", "required", "allowDelegate"];
     return Object.fromEntries(allowed.filter((field) => Object.prototype.hasOwnProperty.call(payload, field)).map((field) => [field, payload[field]]));
 }
 class WorkflowService {
@@ -167,7 +167,10 @@ class WorkflowService {
         const steps = await WorkflowStep.find({ company: companyId, workflow: workflowId }).select("order").lean();
         const order = steps.reduce((max, step) => Math.max(max, Number(step.order) || 0), 0) + 1;
         validateCreateWorkflowStep({ ...payload, order });
-        await validateWorkflowPosition(companyId, payload.position);
+        if (payload.position) await validateWorkflowPosition(companyId, payload.position);
+        for (const positionId of (payload.approverPositions || [])) {
+            await validateWorkflowPosition(companyId, positionId);
+        }
         const created = await WorkflowRepository.createStep({
             ...payload,
             company: companyId,
@@ -195,7 +198,15 @@ class WorkflowService {
                 ? Number(payload.order)
                 : existing.order,
         });
-await validateWorkflowPosition(companyId, payload.position !== undefined ? payload.position : existing.position);
+const primaryPosition = payload.position !== undefined
+            ? payload.position
+            : (existing.position?._id || existing.position);
+        if (primaryPosition) await validateWorkflowPosition(companyId, primaryPosition);
+        for (const positionId of (payload.approverPositions !== undefined
+            ? payload.approverPositions
+            : existing.approverPositions || [])) {
+            await validateWorkflowPosition(companyId, positionId?._id || positionId);
+        }
         const stepUpdates = safeStepUpdates(payload);
         delete stepUpdates.order; // Stage order is changed only through the reorder operation.
         const step = await WorkflowRepository.updateStep(companyId, workflowId, stepId, stepUpdates);
@@ -236,8 +247,16 @@ await validateWorkflowPosition(companyId, payload.position !== undefined ? paylo
         if (!existing) {
             throw new Error("Workflow step not found");
         }
-        const positionId = payload.position !== undefined ? payload.position : existing.position;
-        await validateWorkflowPosition(companyId, positionId);
+        validateCreateWorkflowStep({
+            ...existing.toObject?.(),
+            ...payload,
+            order: existing.order,
+        });
+        const positionId = payload.position !== undefined ? payload.position : (existing.position?._id || existing.position);
+        if (positionId) await validateWorkflowPosition(companyId, positionId);
+        for (const approverPositionId of (payload.approverPositions !== undefined ? payload.approverPositions : existing.approverPositions || [])) {
+            await validateWorkflowPosition(companyId, approverPositionId);
+        }
         const step = await WorkflowRepository.reactivateStep(companyId, workflowId, stepId, safeStepUpdates(payload));
         if (!step) {
             throw new Error("Workflow step not found");
