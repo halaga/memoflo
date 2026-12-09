@@ -117,6 +117,18 @@ const permissions = [
         description: "Deactivate employees",
     },
     {
+        name: "it-support.view",
+        module: "it-support",
+        action: "view",
+        description: "Access IT support tickets and troubleshooting guides",
+    },
+    {
+        name: "it-support.manage",
+        module: "it-support",
+        action: "manage",
+        description: "Manage IT support tickets and maintenance operations",
+    },
+    {
         name: "memos.view",
         module: "memos",
         action: "view",
@@ -302,6 +314,8 @@ const systemRoles = [
             "inventory.view",
             "inventory.create",
             "inventory.update",
+            "it-support.view",
+            "it-support.manage",
         ],
     },
     {
@@ -320,6 +334,7 @@ const systemRoles = [
             "memos.view",
             "memos.create",
             "memos.update",
+            "it-support.view",
             "workflow.view",
             "business-services.view",
             "leave.view",

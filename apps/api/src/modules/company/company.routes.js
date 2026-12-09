@@ -18,8 +18,6 @@ router.post("/register", registrationLimiter, CompanyController.register);
 router.get("/public/:slug", CompanyController.public);
 router.use(authenticate);
 router.get("/workspace", CompanyController.workspace);
-router.get("/security", CompanyController.securitySettings);
-router.patch("/security", authorize("company.modules.update"), CompanyController.updateSecuritySettings);
 router.patch("/profile", authorize("company.branding.update"), CompanyController.updateProfile);
 router.patch("/modules", authorize("company.modules.update"), CompanyController.updateModules);
 router.patch("/branding", authorize("company.branding.update"), CompanyController.updateBranding);

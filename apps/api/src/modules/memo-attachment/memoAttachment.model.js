@@ -17,6 +17,12 @@ const memoAttachmentSchema = new mongoose.Schema({
         ref: "Employee",
         default: null
     },
+    label: {
+        type: String,
+        default: "",
+        trim: true,
+        maxlength: 160,
+    },
     originalName: {
         type: String,
         required: true,

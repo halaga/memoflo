@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { api, normalizeList } from "../services/api";
 import AppIcon from "../components/ui/AppIcon.vue";
 const route = useRoute();
+const router = useRouter();
 const service = ref(null);
 const workspace = ref(null);
 const loading = ref(true);
@@ -67,6 +68,10 @@ async function load() {
     loading.value = true;
     error.value = "";
     const slug = String(route.params.slug || "").toLowerCase();
+    if (["it-maintenance", "software-installation", "internet-subscription", "it-helpdesk", "it-support-maintenance"].includes(slug)) {
+        await router.replace("/services/it-request");
+        return;
+    }
     const [serviceResult, workspaceResult] = await Promise.allSettled([
         api.listBusinessServices(),
         api.getCompanyWorkspace(),

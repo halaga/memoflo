@@ -70,18 +70,6 @@ class CompanyController {
             next(error);
         }
     }
-    async securitySettings(req, res, next) {
-        try {
-            const settings = await CompanyService.getSecuritySettings(req.user.company);
-            return res.json({ success: true, data: settings });
-        } catch (error) { return next(error); }
-    }
-    async updateSecuritySettings(req, res, next) {
-        try {
-            const settings = await CompanyService.updateSecuritySettings(req.user.company, req.body || {});
-            return res.json({ success: true, data: settings });
-        } catch (error) { return next(error); }
-    }
     async updateSignature(req, res, next) {
         try {
             const workspace = await CompanyService.updateSignature(req.user.company, req.body.signature);

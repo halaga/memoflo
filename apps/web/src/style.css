@@ -4919,3 +4919,185 @@ html.theme-dark {
   --mf-muted: #a5b3c7;
   --mf-border: #34445b;
 }
+
+
+/* December 2026 visual refinement: balanced dark surfaces, readable text and
+   restrained interaction feedback across both current and legacy screens. */
+html.theme-dark {
+  --mf-page: #0d1422;
+  --mf-surface: #172235;
+  --mf-surface-soft: #1d2b40;
+  --mf-text: #d3dce9;
+  --mf-muted: #a3b0c3;
+  --mf-border: #34445b;
+  --mf-shadow: 0 12px 34px rgba(0, 0, 0, .22);
+}
+.theme-dark .experience-shell,
+.theme-dark .experience-shell .page,
+.theme-dark .experience-shell .experience-content {
+  color: #d3dce9;
+}
+.theme-dark .experience-shell :is(h1, h2, h3, h4, strong, b, label, th) {
+  color: #e0e7f1;
+}
+.theme-dark .experience-shell :is(p, li, td, dd, dt, span, small, em, time) {
+  color: inherit;
+}
+.theme-dark .experience-shell :is(.muted, .helper-text, .page-header p,
+  .card-header p, .panel-empty, .home-stat-card em, .service-card small,
+  .service-group-heading > span, .field-help, .form-hint) {
+  color: #a9b7ca;
+}
+.theme-dark .experience-shell :is(.card, .workspace-panel, .service-card,
+  .home-stat-card, .stat-card, .role-item, .admin-control-card,
+  .dashboard-role-card, .service-detail-panel, .form-card) {
+  color: #d3dce9;
+  background: #172235;
+  border-color: #34445b;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
+}
+.theme-dark .experience-shell :is(.card, .workspace-panel, .service-card,
+  .home-stat-card, .stat-card, .role-item, .admin-control-card,
+  .dashboard-role-card):hover {
+  border-color: #526783;
+  background: #1b2a40;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, .24);
+}
+.theme-dark .experience-shell :is(.input, .textarea, input, select, textarea) {
+  color: #d9e2ee;
+  background: #111d2e;
+  border-color: #3b4c64;
+}
+.theme-dark .experience-shell :is(input, textarea)::placeholder {
+  color: #93a3b8;
+}
+.theme-dark .experience-shell :is(.data-table, table) :is(th, td) {
+  border-color: #34445b;
+}
+.theme-dark .experience-shell :is(.data-table, table) th {
+  color: #bac7d8;
+  background: #1b2a40;
+}
+.theme-dark .experience-shell :is(.data-table, table) tr:hover td {
+  background: #1d2c42;
+}
+.theme-dark .experience-shell a:not(.btn):not(.action-primary) {
+  color: #a9c8f2;
+}
+.theme-dark .experience-shell .service-card strong,
+.theme-dark .experience-shell .home-stat-card strong,
+.theme-dark .experience-shell .card-header h2,
+.theme-dark .experience-shell .page-header h1 {
+  color: #e2e9f2;
+}
+.theme-dark .experience-shell .badge,
+.theme-dark .experience-shell .meta-pill,
+.theme-dark .experience-shell .count-pill {
+  color: #c8d5e5;
+  background: #24344b;
+  border-color: #40536d;
+}
+.theme-dark .experience-shell .btn-secondary,
+.theme-dark .experience-shell .btn-ghost {
+  color: #d0dbea;
+  background: #24344b;
+  border-color: #40536d;
+}
+.theme-dark .experience-shell .btn-secondary:hover,
+.theme-dark .experience-shell .btn-ghost:hover {
+  background: #2b3e58;
+}
+.theme-dark .experience-shell .alert-info {
+  color: #c6d9f1;
+  background: #1b304b;
+  border-color: #365578;
+}
+.theme-dark .experience-shell .alert-warning {
+  color: #f0d7a2;
+  background: #382f1e;
+  border-color: #66532c;
+}
+.theme-dark .experience-shell .alert-error {
+  color: #f0b7b7;
+  background: #3b2328;
+  border-color: #704047;
+}
+.theme-dark .experience-shell .alert-success {
+  color: #b7e0c5;
+  background: #1d382d;
+  border-color: #35634d;
+}
+
+/* Card motion is subtle and respects reduced-motion preferences. */
+.experience-shell :is(.service-card, .home-stat-card, .stat-card,
+  .admin-control-card, .dashboard-role-card, .module-admin-card) {
+  transition: transform .18s ease, box-shadow .18s ease,
+    border-color .18s ease, background-color .18s ease;
+}
+.experience-shell :is(.service-card, .home-stat-card, .dashboard-role-card):hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--mf-primary, #2563eb) 42%, var(--mf-border));
+  box-shadow: 0 14px 30px rgba(15, 23, 42, .11);
+}
+.experience-shell :is(.service-card, .home-stat-card, .dashboard-role-card):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--mf-primary, #2563eb) 55%, transparent);
+  outline-offset: 3px;
+}
+.dashboard-role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 14px;
+  margin: 0 0 24px;
+}
+.dashboard-role-card {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  text-decoration: none;
+}
+.dashboard-role-card > span:nth-child(2) {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.dashboard-role-card small {
+  color: var(--mf-muted);
+  line-height: 1.45;
+}
+.dashboard-role-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--mf-primary, #2563eb);
+  background: color-mix(in srgb, var(--mf-primary, #2563eb) 12%, var(--mf-surface));
+  font-size: 11px;
+  font-weight: 800;
+}
+.required-document-row {
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--mf-border);
+  border-radius: 12px;
+  background: var(--mf-surface-soft);
+}
+.required-document-row label {
+  display: grid;
+  gap: 8px;
+}
+.required-document-row small {
+  color: var(--mf-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .experience-shell :is(.service-card, .home-stat-card, .stat-card,
+    .admin-control-card, .dashboard-role-card, .module-admin-card) {
+    transition: none;
+  }
+  .experience-shell :is(.service-card, .home-stat-card, .dashboard-role-card):hover {
+    transform: none;
+  }
+}

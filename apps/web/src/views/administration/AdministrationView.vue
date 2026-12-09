@@ -59,12 +59,6 @@ const cards = [
         icon: "✦",
     },
     {
-        title: "Privacy & Security",
-        text: "Configure tenant session timeout, password requirements and account security practices.",
-        to: "/administration/security",
-        icon: "◇",
-    },
-    {
         title: "Notifications",
         text: "Review workflow activity and platform notifications.",
         to: "/notifications",

@@ -100,10 +100,6 @@ export const api = {
     getCompanyWorkspace() {
         return request("/company/workspace");
     },
-    getSecuritySettings() { return request("/company/security"); },
-    updateSecuritySettings(settings) { return request("/company/security", { method: "PATCH", body: JSON.stringify(settings) }); },
-    changePassword(data) { return request("/auth/change-password", { method: "PATCH", body: JSON.stringify(data) }); },
-    logout() { return request("/auth/logout", { method: "POST" }); },
     updateCompanyProfile(profile) {
         return request("/company/profile", { method: "PATCH", body: JSON.stringify({ profile }) });
     },
@@ -395,9 +391,10 @@ export const api = {
     listMemoAttachments(memoId) {
         return request(`/memo-attachments/${memoId}`);
     },
-    uploadMemoAttachment(memoId, file) {
+    uploadMemoAttachment(memoId, file, label = "") {
         const form = new FormData();
         form.append("file", file);
+        if (label) form.append("label", label);
         return request(`/memo-attachments/${memoId}`, {
             method: "POST",
             body: form

@@ -9,6 +9,9 @@ const workspace = ref(null);
 const memos = ref([]);
 const notifications = ref([]);
 const announcements = ref([]);
+const permissions = computed(() => employee.value?.role?.permissions || []);
+const can = (permission) => permissions.value.includes("*") || permissions.value.includes(permission);
+const canAny = (...items) => items.some(can);
 const loading = ref(true);
 const greeting = computed(() => {
   const hour = new Date().getHours();
@@ -26,12 +29,13 @@ const unreadNotifications = computed(() => notifications.value.filter((item) => 
 
 async function load() {
   loading.value = true;
-  const results = await Promise.allSettled([
+  const requests = [
     api.getCompanyWorkspace(),
-    api.listMemos(),
-    api.listNotifications(),
-    api.listAnnouncements(),
-  ]);
+    can("memos.view") ? api.listMemos() : Promise.resolve([]),
+    can("notifications.view") ? api.listNotifications() : Promise.resolve([]),
+    can("announcements.view") || can("announcements.manage") ? api.listAnnouncements() : Promise.resolve([]),
+  ];
+  const results = await Promise.allSettled(requests);
   if (results[0].status === "fulfilled") {
     workspace.value = results[0].value?.data || results[0].value;
   }
@@ -66,11 +70,11 @@ onMounted(load);
         <p>Workflow, simplified. Find people, services, memos, assets and everything your team needs from the search at the top.</p>
       </div>
       <div class="welcome-actions">
-        <RouterLink to="/announcements" class="action-secondary">Announcements</RouterLink>
-        <RouterLink to="/memos/create" class="action-primary">
+        <RouterLink v-if="can('announcements.view') || can('announcements.manage')" to="/announcements" class="action-secondary">Announcements</RouterLink>
+        <RouterLink v-if="can('memos.create')" to="/memos/create" class="action-primary">
           <AppIcon name="plus" :size="18" /> Create a memo
         </RouterLink>
-        <RouterLink to="/services" class="action-secondary">
+        <RouterLink v-if="canAny('memos.create', 'business-services.view', 'leave.create', 'it-support.view')" to="/services" class="action-secondary">
           <AppIcon name="grid" :size="18" /> Browse services
         </RouterLink>
       </div>
@@ -84,29 +88,29 @@ onMounted(load);
     </section>
 
     <section class="home-stat-grid">
-      <RouterLink to="/work" class="home-stat-card">
+      <RouterLink v-if="canAny('memos.view', 'memos.create', 'memos.approve', 'leave.view', 'procurement.view')" to="/work" class="home-stat-card">
         <span class="home-stat-icon"><AppIcon name="work" :size="21" /></span>
         <span><small>MY WORK</small><strong>{{ openWork.length }}</strong><em>Items needing attention</em></span>
         <AppIcon name="arrow" :size="18" />
       </RouterLink>
-      <RouterLink to="/notifications" class="home-stat-card">
+      <RouterLink v-if="can('notifications.view')" to="/notifications" class="home-stat-card">
         <span class="home-stat-icon"><AppIcon name="bell" :size="21" /></span>
         <span><small>NOTIFICATIONS</small><strong>{{ unreadNotifications }}</strong><em>Unread updates</em></span>
         <AppIcon name="arrow" :size="18" />
       </RouterLink>
-      <RouterLink to="/people" class="home-stat-card">
+      <RouterLink v-if="can('employees.view')" to="/people" class="home-stat-card">
         <span class="home-stat-icon"><AppIcon name="people" :size="21" /></span>
         <span><small>PEOPLE</small><strong>Directory</strong><em>Find colleagues and roles</em></span>
         <AppIcon name="arrow" :size="18" />
       </RouterLink>
-      <RouterLink to="/services" class="home-stat-card">
+      <RouterLink v-if="canAny('memos.create', 'business-services.view', 'leave.create', 'it-support.view')" to="/services" class="home-stat-card">
         <span class="home-stat-icon"><AppIcon name="services" :size="21" /></span>
         <span><small>SERVICES</small><strong>Explore</strong><em>Start a business request</em></span>
         <AppIcon name="arrow" :size="18" />
       </RouterLink>
     </section>
 
-    <section class="experience-grid home-grid">
+    <section v-if="canAny('memos.view', 'memos.create', 'memos.approve')" class="experience-grid home-grid">
       <article class="workspace-panel work-panel">
         <div class="panel-heading">
           <div><span class="eyebrow">MY WORK</span><h2>Things that need you</h2></div>
@@ -124,7 +128,7 @@ onMounted(load);
         </div>
       </article>
 
-      <article class="workspace-panel signal-panel">
+      <article v-if="can('notifications.view')" class="workspace-panel signal-panel">
         <div class="panel-heading">
           <div><span class="eyebrow">ATTENTION</span><h2>Stay in the loop</h2></div>
           <span class="signal-count">{{ unreadNotifications }}</span>
@@ -134,7 +138,7 @@ onMounted(load);
       </article>
     </section>
 
-    <section class="workspace-panel recent-panel">
+    <section v-if="can('memos.view')" class="workspace-panel recent-panel">
       <div class="panel-heading">
         <div><span class="eyebrow">RECENT ACTIVITY</span><h2>Recent memos</h2></div>
         <RouterLink to="/work" class="panel-link">View all <AppIcon name="arrow" :size="15" /></RouterLink>

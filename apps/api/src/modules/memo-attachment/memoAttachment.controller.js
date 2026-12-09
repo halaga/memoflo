@@ -14,7 +14,8 @@ class MemoAttachmentController {
     async upload(req, res, next) {
         try {
             res.status(201).json({ success: true, data: await MemoAttachmentService.add({ company: req.user.company, memoId: req.params.memoId,
-                employeeId: req.user.id, file: req.file }) });
+                employeeId: req.user.id, file: req.file, label: req.body?.label || "",
+                canManage: (req.userPermissions || []).includes("*") || (req.userPermissions || []).includes("memos.update") }) });
         }
         catch (error) {
             next(error);

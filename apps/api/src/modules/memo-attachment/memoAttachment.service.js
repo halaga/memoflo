@@ -74,7 +74,7 @@ const memo = await Memo.findOne({
     _id: memoId, company,
     isActive: true,
     deletedAt: null
-}).select("_id referenceNo title");
+}).select("_id referenceNo title createdBy");
     if (!memo)
         throw fail("Memo not found", 404);
     return memo;
@@ -87,11 +87,14 @@ return MemoAttachment.find({
     memo: memoId
 }).populate("uploadedBy", "_id firstName lastName email").sort({ createdAt: -1 }).lean();
     }
-    async add({ company, memoId, employeeId, file }) {
+    async add({ company, memoId, employeeId, file, label = "", canManage = false }) {
         let storedAbsolutePath = null;
         let movedFile = false;
         try {
             const memo = await getMemo(company, memoId);
+            if (!canManage && String(memo.createdBy) !== String(employeeId)) {
+                throw fail("You can only attach files to memos you created.", 403);
+            }
             if (!file)
                 throw fail("Choose a file to upload.");
             if (file.size > MAX_BYTES)
@@ -116,6 +119,7 @@ return MemoAttachment.find({
                 company,
                 memo: memo._id,
                 uploadedBy: employeeId,
+                label: String(label || "").trim().slice(0, 160),
                 originalName: file.originalname,
                 storedName,
                 relativePath,

@@ -12,8 +12,6 @@ const tenant = ref(null);
 const tenantLoading = ref(true);
 const slug = tenantSlug();
 onMounted(async () => {
-    const reason = router.currentRoute.value.query?.reason;
-    if (reason === "idle" || reason === "expired") error.value = "Your session has expired. Please sign in again.";
     if (slug) {
         try {
             const result = await api.getTenant(slug);

@@ -7,6 +7,21 @@ export function validateCreateBusinessService(payload) {
     if (!payload.category?.trim()) throw new Error("Business service category is required");
     if (!payload.ownerDepartment) throw new Error("Owner department is required");
     if (payload.defaultPriority && !PRIORITIES.has(payload.defaultPriority)) throw new Error("Invalid default priority");
+    for (const field of ["audienceGroups", "requiredPermissions"]) {
+        if (payload[field] !== undefined) {
+            if (!Array.isArray(payload[field])) {
+                throw new Error(`${field} must be a list`);
+            }
+            const values = payload[field].map((value) => String(value || "").trim());
+            if (values.some((value) => !value)) {
+                throw new Error(`${field} cannot contain empty values`);
+            }
+            if (new Set(values).size !== values.length) {
+                throw new Error(`${field} cannot contain duplicates`);
+            }
+        }
+    }
+
     if (payload.requisitionWorkflowMap !== undefined && (!payload.requisitionWorkflowMap || typeof payload.requisitionWorkflowMap !== "object" || Array.isArray(payload.requisitionWorkflowMap))) throw new Error("Requisition workflow mapping must be an object");
     if (payload.allowedRequisitionTypes !== undefined) {
         if (!Array.isArray(payload.allowedRequisitionTypes)) {

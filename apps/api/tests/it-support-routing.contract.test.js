@@ -21,13 +21,15 @@ test("IT Request and Data Subscription are tenant-seeded, not global built-ins",
   assert.doesNotMatch(detail, /"it-request"\s*:/);
   assert.doesNotMatch(services, /slug: "it-request"/);
   assert.match(seed, /slug: "it-request"/);
-  assert.match(services, /visibleDynamic = dynamic\.filter\(\(service\) => service\.catalogueVisible !== false\)/);
+  assert.match(services, /visibleDynamic = dynamic\.filter/);
+  assert.match(services, /return \["it-request", "it-support"\]\.includes\(slug\)/);
+  assert.match(services, /slug === "it-request" \? \["memos\.create"\]/);
   assert.match(seed, /catalogueVisible: entry\.category !== "IT" \|\| entry\.slug === "it-request"/);
   assert.match(seed, /catalogueVisible: false/);
   assert.match(seed, /actionType: "it-support-center", routeKey: "it-support-center"/);
   assert.match(seed, /Data Subscription/);
   assert.match(seed, /conditionalOn: "requestCategory", conditionalValue: "Data Subscription"/);
-  assert.match(services, /catalogueVisible !== false/);
+  assert.match(services, /service\.catalogueVisible === false/);
   assert.match(services, /IT Support & Maintenance/);
   assert.doesNotMatch(services, /name: "IT Request"/);
 

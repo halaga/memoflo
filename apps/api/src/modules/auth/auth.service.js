@@ -1,8 +1,6 @@
 import AuthRepository from "./auth.repository.js";
 import { generateToken } from "./jwt.js";
 import { comparePassword } from "./password.js";
-import UserSession from "./session.model.js";
-import crypto from "crypto";
 function createError(message, status = 400) {
     const error = new Error(message);
     error.status = status;
@@ -30,22 +28,10 @@ class AuthService {
             throw createError("This employee account is inactive", 403);
         }
         await AuthRepository.updateLastLogin(employee._id, employee.company?._id);
-        const tokenId = crypto.randomUUID();
-        const security = employee.company?.settings?.security || {};
-        const idleEnabled = security.idleTimeoutEnabled !== false;
-        const idleMinutes = Math.min(480, Math.max(5, Number(security.idleTimeoutMinutes) || 30));
-        await UserSession.create({
-            employee: employee._id,
-            company: employee.company?._id,
-            tokenId,
-            lastActivityAt: new Date(),
-            expiresAt: new Date(Date.now() + (idleEnabled ? idleMinutes : 60 * 24 * 30) * 60 * 1000),
-        });
         const token = generateToken({
             id: employee._id,
             company: employee.company?._id,
             role: employee.role?._id,
-            sid: tokenId,
         });
         const employeeObject = employee.toObject();
         delete employeeObject.password;
@@ -54,10 +40,6 @@ class AuthService {
             token,
             employee: employeeObject,
         };
-    }
-    async logout(sessionId, employeeId, companyId) {
-        if (sessionId) await UserSession.updateOne({ tokenId: sessionId, employee: employeeId, company: companyId, revokedAt: null }, { $set: { revokedAt: new Date() } });
-        return { success: true };
     }
     async me(id, companyId = null) {
         if (!companyId)

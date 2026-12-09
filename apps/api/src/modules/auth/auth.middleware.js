@@ -1,6 +1,5 @@
 import Employee from "../employee/employee.model.js";
 import { verifyToken } from "./jwt.js";
-import UserSession from "./session.model.js";
 function sameId(left, right) {
     return left != null && right != null && String(left) === String(right);
 }
@@ -38,7 +37,7 @@ export default async function authenticate(req, res, next) {
             isActive: true,
             deletedAt: null,
         })
-            .populate("company", "name code settings isActive deletedAt")
+            .populate("company")
             .populate("role")
             .select("company role active loginEnabled employmentStatus isActive deletedAt");
         if (!employee ||
@@ -60,22 +59,6 @@ export default async function authenticate(req, res, next) {
                 success: false,
                 message: "Employee role is invalid for this company",
             });
-        }
-        if (!payload.sid) {
-            return res.status(401).json({ success: false, message: "Please sign in again to start a secure session." });
-        }
-        const session = await UserSession.findOne({ tokenId: payload.sid, employee: employee._id, company: employee.company._id, revokedAt: null }).lean();
-        if (!session) return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
-        const security = employee.company.settings?.security || {};
-        const idleEnabled = security.idleTimeoutEnabled !== false;
-        const idleMinutes = Math.min(480, Math.max(5, Number(security.idleTimeoutMinutes) || 30));
-        const now = new Date();
-        if (idleEnabled && now.getTime() - new Date(session.lastActivityAt).getTime() > idleMinutes * 60 * 1000) {
-            await UserSession.updateOne({ _id: session._id }, { $set: { revokedAt: now } });
-            return res.status(401).json({ success: false, message: "Your session expired due to inactivity. Please sign in again." });
-        }
-        if (now.getTime() - new Date(session.lastActivityAt).getTime() > 60 * 1000) {
-            await UserSession.updateOne({ _id: session._id, lastActivityAt: session.lastActivityAt }, { $set: { lastActivityAt: now, expiresAt: new Date(now.getTime() + (idleEnabled ? idleMinutes : 60 * 24 * 30) * 60 * 1000) } });
         }
         req.user = {
             ...payload,

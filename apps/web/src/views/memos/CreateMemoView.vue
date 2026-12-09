@@ -17,6 +17,8 @@ const correctionMemo = ref(null);
 const editMemoId = computed(() => String(route.query.edit || ""));
 const isCorrectionEdit = computed(() => Boolean(editMemoId.value));
 const serviceFieldValues = ref({});
+const requiredFiles = ref({});
+const uploadedRequiredLabels = ref([]);
 const selectedService = computed(() =>
     services.value.find((service) => String(service._id) === String(form.value.businessService)) || null
 );
@@ -197,6 +199,8 @@ async function loadFormData() {
 
 function applyServiceDefaults(service) {
     if (!service) return;
+    requiredFiles.value = {};
+    uploadedRequiredLabels.value = [];
     form.value.priority = service.defaultPriority || "Normal";
     form.value.financialDetails.required = Boolean(service.financialRequired);
     form.value.financialDetails.paymentRequired = Boolean(service.paymentRequired);
@@ -218,8 +222,30 @@ watch(() => form.value.memoType, (type) => {
         form.value.financialDetails.required = false;
         form.value.financialDetails.paymentRequired = false;
         serviceFieldValues.value = {};
+        requiredFiles.value = {};
+        uploadedRequiredLabels.value = [];
     }
 });
+
+function setRequiredFile(label, event) {
+    const file = event?.target?.files?.[0] || null;
+    requiredFiles.value = { ...requiredFiles.value, [label]: file };
+    uploadedRequiredLabels.value = uploadedRequiredLabels.value.filter(
+        (uploadedLabel) => uploadedLabel !== label,
+    );
+}
+
+async function uploadSelectedFiles(memoId) {
+    const uploads = Object.entries(requiredFiles.value).filter(
+        ([label, file]) =>
+            file instanceof File && !uploadedRequiredLabels.value.includes(label),
+    );
+
+    for (const [label, file] of uploads) {
+        await api.uploadMemoAttachment(memoId, file, label);
+        uploadedRequiredLabels.value = [...uploadedRequiredLabels.value, label];
+    }
+}
 
 function validateForm() {
     if (!form.value.title.trim()) return "Title / subject is required.";
@@ -231,6 +257,12 @@ function validateForm() {
         if (!form.value.businessService) return "Select a Business Service.";
         if (!form.value.requisitionType) return "Select a Requisition Type.";
         if (!form.value.businessJustification.trim()) return "Business justification is required.";
+        const missingDocument = (selectedService.value?.requiredAttachments || [])
+            .find((label) =>
+                !(requiredFiles.value[label] instanceof File) &&
+                !uploadedRequiredLabels.value.includes(label),
+            );
+        if (missingDocument) return `Upload the required document: ${missingDocument}.`;
         for (const field of visibleServiceFields.value) {
             const value = serviceFieldValues.value[field.key];
             if (field.required && (value === undefined || value === null || String(value).trim() === "")) {
@@ -278,12 +310,14 @@ async function saveDraft() {
     try {
         if (isCorrectionEdit.value) {
             await api.updateMemoCorrection(editMemoId.value, payload(true));
+            await uploadSelectedFiles(editMemoId.value);
             router.push(`/memos/${editMemoId.value}`);
             return;
         }
         const result = await api.createMemo(payload(true));
         const memo = result?.data || result?.memo || result;
         if (!memo?._id) throw new Error("Draft was saved but no memo ID was returned.");
+        await uploadSelectedFiles(memo._id);
         router.push(`/memos/${memo._id}`);
     } catch (err) {
         error.value = err.message || "Unable to save draft.";
@@ -303,6 +337,7 @@ async function submit() {
     try {
         if (isCorrectionEdit.value) {
             await api.updateMemoCorrection(editMemoId.value, payload(false));
+            await uploadSelectedFiles(editMemoId.value);
             const oldInstanceId = correctionMemo.value?.workflowInstance?._id || correctionMemo.value?.workflowInstance;
             if (!oldInstanceId) throw new Error("The memo has no previous workflow instance to resubmit.");
             await api.resubmitWorkflow(oldInstanceId, "Requester submitted the requested corrections.");
@@ -312,6 +347,7 @@ async function submit() {
         const created = await api.createMemo(payload(true));
         const draft = created?.data || created?.memo || created;
         if (!draft?._id) throw new Error("Memo draft was created but no memo ID was returned.");
+        await uploadSelectedFiles(draft._id);
         const result = await api.submitMemo(draft._id);
         const memo = result?.data || result?.memo || result;
         router.push(`/memos/${memo?._id || draft._id}`);
@@ -468,8 +504,18 @@ onMounted(loadFormData);
 
         <section v-if="selectedService?.requiredAttachments?.length" class="composer-section">
           <h2>Required supporting documents</h2>
-          <p v-for="item in selectedService.requiredAttachments" :key="item">{{ item }}</p>
-          <small>Upload controls are managed from the memo record after the draft is created; required-file enforcement remains a follow-up integration.</small>
+          <div v-for="item in selectedService.requiredAttachments" :key="item" class="required-document-row">
+            <label>
+              <strong>{{ item }}</strong>
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp"
+                @change="setRequiredFile(item, $event)"
+              />
+              <small v-if="requiredFiles[item]">{{ requiredFiles[item].name }}</small>
+              <small v-else>Required before submission · Maximum 10 MB per file</small>
+            </label>
+          </div>
         </section>
 
         <section v-if="selectedService?.financialRequired || form.financialDetails.required" class="composer-section">

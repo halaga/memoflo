@@ -29,6 +29,7 @@ const businessServiceSchema = new mongoose.Schema({
     responsibleDepartment: { type: String, default: "", trim: true },
     availabilityRules: { type: mongoose.Schema.Types.Mixed, default: {} },
     audienceGroups: { type: [String], default: [] },
+    requiredPermissions: { type: [String], default: [] },
     formSchema: { type: [formFieldSchema], default: [] },
     allowedRequisitionTypes: { type: [String], default: [] },
     workflow: { type: mongoose.Schema.Types.ObjectId, ref: "Workflow", default: null },

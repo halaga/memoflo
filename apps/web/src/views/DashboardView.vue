@@ -5,7 +5,26 @@ import { api } from "../services/api";
 const memos = ref([]);
 const loading = ref(true);
 const error = ref("");
+const employee = (() => {
+    try { return JSON.parse(localStorage.getItem("memoflo_employee") || "null"); }
+    catch { return null; }
+})();
+const permissions = employee?.role?.permissions || [];
+const can = (permission) => permissions.includes("*") || permissions.includes(permission);
+const dashboardLinks = [
+    { label: "Create a memo", description: "Send a memo or submit a business request.", to: "/memos/create", permission: "memos.create", icon: "memo" },
+    { label: "Review approvals", description: "Act on items waiting for your decision.", to: "/approvals", permission: "memos.approve", icon: "approval" },
+    { label: "Manage inventory", description: "View and update company inventory.", to: "/administration/inventory", permission: "inventory.view", icon: "box" },
+    { label: "Finance workspace", description: "Review bills and payment activity.", to: "/finance", permission: "finance.view", icon: "wallet" },
+    { label: "Procurement", description: "Manage procurement requests.", to: "/procurement", permission: "procurement.view", icon: "package" },
+    { label: "Leave management", description: "View leave requests and balances.", to: "/leave", permission: "leave.view", icon: "calendar" },
+];
+const availableLinks = computed(() => dashboardLinks.filter((item) => can(item.permission)));
 onMounted(async () => {
+    if (!can("memos.view")) {
+        loading.value = false;
+        return;
+    }
     try {
         const result = await api.listMemos();
         memos.value = Array.isArray(result)
@@ -49,14 +68,21 @@ function formatDate(date) {
         Overview of your MemoFlo workspace.
       </p>
     </div>
-    <RouterLink to="/memos/create" class="btn btn-primary">
+    <RouterLink v-if="can('memos.create')" to="/memos/create" class="btn btn-primary">
       + Create Memo
     </RouterLink>
   </div>
   <div v-if="error" class="alert alert-error">
     {{ error }}
   </div>
-  <div class="stats-grid">
+  <section v-if="availableLinks.length" class="dashboard-role-grid" aria-label="Your permitted workspaces">
+    <RouterLink v-for="item in availableLinks" :key="item.to" :to="item.to" class="card dashboard-role-card">
+      <span class="dashboard-role-icon">{{ item.icon }}</span>
+      <span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span>
+      <span aria-hidden="true">→</span>
+    </RouterLink>
+  </section>
+  <div v-if="can('memos.view')" class="stats-grid">
     <div class="stat-card">
       <span class="stat-label">
         Total Memos
@@ -90,7 +116,7 @@ function formatDate(date) {
       </strong>
     </div>
   </div>
-  <section class="card">
+  <section v-if="can('memos.view')" class="card">
     <div class="card-header">
       <div>
         <h2>
@@ -159,6 +185,9 @@ function formatDate(date) {
         </tbody>
       </table>
     </div>
+  </section>
+  <section v-if="!availableLinks.length && !can('memos.view')" class="card empty-state">
+    Your dashboard is ready. No additional workspaces have been assigned to your role yet.
   </section>
 </div>
 </template>

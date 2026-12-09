@@ -16,7 +16,9 @@
     "migrate:tenant-indexes": "node src/scripts/migrate-tenant-indexes.js",
     "migrate:workflow-active-index": "node src/scripts/migrate-workflow-active-index.js",
     "test:contracts": "node --test tests/*.contract.test.js",
-    "seed:ringo-pilot": "node src/scripts/seed-ringo-pilot-config.js"
+    "seed:ringo-pilot": "node src/scripts/seed-ringo-pilot-config.js",
+    "migrate:it-support-permission": "node src/scripts/migrate-it-support-permission.js",
+    "format:all": "prettier --write \"src/**/*.{js,json}\" \"tests/**/*.js\" \"../web/src/**/*.{js,vue,css}\" \"../web/tests/**/*.js\""
   },
   "keywords": [
     "memoflo",

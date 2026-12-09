@@ -15,15 +15,16 @@ const employee = computed(() => getSavedEmployee());
 const company = computed(() => employee.value?.company || {});
 const permissions = computed(() => employee.value?.role?.permissions || []);
 const can = (permission) => permissions.value.includes("*") || permissions.value.includes(permission);
-const isAdmin = computed(() => can("administration.view") || /admin/i.test(employee.value?.role?.code || "") || /admin/i.test(employee.value?.role?.name || ""));
+const canAny = (...required) => required.some((permission) => can(permission));
+const isAdmin = computed(() => can("administration.view"));
 const initials = computed(() => `${employee.value?.firstName?.[0] || ""}${employee.value?.lastName?.[0] || ""}`.toUpperCase() || "MF");
 
 const navigation = [
   { label: "Home", route: "/home", icon: "home" },
-  { label: "My Work", route: "/work", icon: "work" },
-  { label: "Services", route: "/services", icon: "services" },
-  { label: "People", route: "/people", icon: "people" },
-  { label: "Company", route: "/company", icon: "company" },
+  { label: "My Work", route: "/work", icon: "work", any: ["memos.view", "memos.create", "memos.approve", "leave.view", "procurement.view"] },
+  { label: "Services", route: "/services", icon: "services", any: ["memos.create", "business-services.view", "leave.create", "it-support.view", "signature.view"] },
+  { label: "People", route: "/people", icon: "people", permission: "employees.view" },
+  { label: "Company", route: "/company", icon: "company", permission: "administration.view" },
 ];
 const shortcuts = [
   { label: "Memos", route: "/memos", icon: "memo", permission: "memos.view" },
@@ -71,7 +72,7 @@ function go(path) {
     <nav class="experience-nav" aria-label="Main navigation">
       <span class="sidebar-caption nav-caption">WORKSPACE</span>
       <button
-        v-for="item in navigation"
+        v-for="item in navigation.filter((item) => !item.permission && !item.any || (item.permission && can(item.permission)) || (item.any && canAny(...item.any)))"
         :key="item.route"
         type="button"
         class="experience-nav-item"

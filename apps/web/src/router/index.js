@@ -91,11 +91,13 @@ const routes = [
                 path: "work",
                 name: "my-work",
                 component: MyWorkView,
+                meta: { anyPermission: ["memos.view", "memos.create", "memos.approve", "leave.view", "procurement.view"] },
             },
             {
                 path: "services",
                 name: "services",
                 component: ServicesView,
+                meta: { anyPermission: ["memos.create", "business-services.view", "leave.create", "it-support.view", "signature.view"] },
             },
             {
                 path: "services/:slug",
@@ -189,6 +191,7 @@ const routes = [
                 path: "dashboard",
                 name: "dashboard",
                 component: () => import("../views/DashboardView.vue"),
+                meta: { anyPermission: ["memos.view", "memos.create", "memos.approve", "finance.view", "inventory.view", "leave.view", "procurement.view"] },
             },
             {
                 path: "memos",
@@ -320,12 +323,6 @@ const routes = [
                 meta: { permission: "inventory.view" },
             },
             {
-                path: "administration/security",
-                name: "security-settings",
-                component: () => import("../views/administration/SecuritySettingsView.vue"),
-                meta: { permission: "company.modules.update" },
-            },
-            {
                 path: "administration/audit",
                 name: "audit-log",
                 component: () => import("../views/administration/AuditLogView.vue"),
@@ -376,15 +373,15 @@ const router = createRouter({
 });
 let isInitialAppNavigation = true;
 router.beforeEach(async (to) => {
+    const token = localStorage.getItem("memoflo_token");
     const isFirstNavigation = isInitialAppNavigation;
     isInitialAppNavigation = false;
     if (isFirstNavigation) {
-        if (isFirstNavigation && to.matched.some((record) => record.meta.requiresAuth)) {
-            clearSession();
-            return { name: "login", replace: true, query: { reason: "expired" } };
-        }
+        if (token) clearSession();
     }
-    const token = localStorage.getItem("memoflo_token");
+    if (isFirstNavigation && to.matched.some((record) => record.meta.requiresAuth)) {
+        return { name: "login", replace: true };
+    }
     if (to.name === "root") {
         if (isPlatformHost()) {
             return true;
@@ -397,12 +394,48 @@ router.beforeEach(async (to) => {
         }
         return { name: "login", replace: true };
     }
+    // The tenant root and explicit /login route always render the login
+    // screen on entry. A saved session never silently opens the workspace.
+    if (to.meta.guest) return true;
     if (to.matched.some((record) => record.meta.requiresAuth) &&
         !token) {
         return {
             name: "login",
             replace: true,
         };
+    }
+    if (to.params.slug && token) {
+        const slug = String(to.params.slug).toLowerCase();
+        const legacyItSlugs = ["it-maintenance", "software-installation", "internet-subscription", "it-helpdesk", "it-support-maintenance"];
+        if (legacyItSlugs.includes(slug)) {
+            return { path: "/services/it-request", replace: true };
+        }
+        if (slug === "it-support" && !hasPermission("it-support.view")) {
+            return { name: "access-denied", query: { from: to.fullPath }, replace: true };
+        }
+        if (slug === "it-request") {
+            if (!hasPermission("memos.create")) {
+                return { name: "access-denied", query: { from: to.fullPath }, replace: true };
+            }
+            return { path: "/memos/create", query: { memoType: "approval", service: "it-request" }, replace: true };
+        }
+        const builtInSlugs = ["general-memo", "approval-memo", "email-signature", "leave-request", "request-leave", "people-directory", "my-approvals", "it-support"];
+        if (!builtInSlugs.includes(slug)) {
+            try {
+                const result = await api.listBusinessServices();
+                const items = result?.data || result?.services || result || [];
+                if (!items.some((service) => String(service.slug || "").toLowerCase() === slug)) {
+                    return { name: "access-denied", query: { from: to.fullPath }, replace: true };
+                }
+            } catch {
+                return { name: "login", replace: true };
+            }
+        }
+    }
+    if (to.meta.anyPermission && token) {
+        if (!to.meta.anyPermission.some((permission) => hasPermission(permission))) {
+            return { name: "access-denied", query: { from: to.fullPath }, replace: true };
+        }
     }
     if (to.meta.permission && token) {
         if (!hasPermission(to.meta.permission)) {
