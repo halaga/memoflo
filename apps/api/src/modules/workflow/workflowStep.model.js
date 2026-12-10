@@ -64,6 +64,33 @@ const workflowStepSchema = new mongoose.Schema({
         min: 1,
         default: 1,
     },
+    // Optional stage-level service target. Zero or null means no SLA timer.
+    slaHours: {
+        type: Number,
+        min: 0,
+        max: 8760,
+        default: null,
+    },
+    // Escalation thresholds are measured from the time this stage becomes active.
+    escalationRules: [{
+        afterHours: {
+            type: Number,
+            required: true,
+            min: 0.25,
+            max: 8760,
+        },
+        position: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Position",
+            required: true,
+        },
+        message: {
+            type: String,
+            trim: true,
+            maxlength: 500,
+            default: "Workflow stage requires attention.",
+        },
+    }],
     assignmentRule: {
         type: String,
         enum: ["fixed_position", "beneficiary_sbu_head"],

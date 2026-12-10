@@ -13,6 +13,8 @@ const SAFE_METADATA_KEYS = new Set([
     "mimeType",
     "fileSize",
     "changedFields",
+    "slaHours",
+    "thresholdHours",
 ]);
 function cleanMetadata(metadata = {}) {
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {

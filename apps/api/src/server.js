@@ -6,6 +6,7 @@ import Company from "./modules/company/company.model.js";
 import { seedBusinessServices } from "./modules/business-service/businessService.seed.js";
 import { seedRingoApprovalConfiguration } from "./modules/workflow/ringo.workflow.seed.js";
 import { seedFinanceRole } from "./modules/auth/role.seed.js";
+import WorkflowSlaScheduler from "./modules/workflow/workflow.sla.scheduler.js";
 
 let httpServer;
 let isShuttingDown = false;
@@ -22,6 +23,7 @@ async function shutdown(signal) {
     forceExit.unref();
 
     try {
+        WorkflowSlaScheduler.stop();
         if (httpServer) {
             await new Promise((resolve, reject) => {
                 httpServer.close((error) => (error ? reject(error) : resolve()));
@@ -55,6 +57,7 @@ async function startServer() {
             console.error("Ringo pilot configuration needs attention:", seedError.message);
         }
         httpServer = app.listen(env.port, () => {
+            WorkflowSlaScheduler.start();
             console.log(`MemoFlo API running on port ${env.port}`);
             console.log(`Environment: ${env.nodeEnv}`);
         });

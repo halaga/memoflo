@@ -75,6 +75,31 @@ const workflowInstanceSchema = new mongoose.Schema({
         ref: "WorkflowStep",
         default: null,
     },
+    // Runtime clock for the active stage. These values are reset on every transition.
+    currentStepStartedAt: {
+        type: Date,
+        default: null,
+        index: true,
+    },
+    currentStepDueAt: {
+        type: Date,
+        default: null,
+        index: true,
+    },
+    currentStepNextEscalationAt: {
+        type: Date,
+        default: null,
+        index: true,
+    },
+    slaBreachedAt: {
+        type: Date,
+        default: null,
+    },
+    // Keys use "<stepId>:<ruleIndex>" to make escalation delivery idempotent.
+    escalationsSent: {
+        type: [String],
+        default: [],
+    },
     status: {
         type: String,
         enum: [

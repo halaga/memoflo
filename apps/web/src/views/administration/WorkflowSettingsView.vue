@@ -27,6 +27,8 @@ const stepForm = ref({
     approverPositions: [],
     approvalMode: "single",
     quorumCount: 1,
+    slaHours: "",
+    escalationRules: [],
     assignmentRule: "fixed_position",
     required: true,
     allowDelegate: false,
@@ -155,6 +157,8 @@ async function openNewStep() {
         approverPositions: [],
         approvalMode: "single",
         quorumCount: 1,
+        slaHours: "",
+        escalationRules: [],
         assignmentRule: "fixed_position",
         required: true,
         allowDelegate: false,
@@ -176,6 +180,12 @@ async function editStep(step) {
         approverPositions: (step.approverPositions || []).map((position) => position?._id || position),
         approvalMode: step.approvalMode || "single",
         quorumCount: Number(step.quorumCount || 1),
+        slaHours: step.slaHours ?? "",
+        escalationRules: (step.escalationRules || []).map((rule) => ({
+            afterHours: Number(rule.afterHours || 1),
+            position: rule.position?._id || rule.position || "",
+            message: rule.message || "Workflow stage requires attention.",
+        })),
         assignmentRule: step.assignmentRule || "fixed_position",
         required: step.required !== false,
         allowDelegate: step.allowDelegate === true,
@@ -183,6 +193,18 @@ async function editStep(step) {
     showStep.value = true;
     error.value = "";
 }
+function addEscalationRule() {
+    stepForm.value.escalationRules.push({
+        afterHours: 24,
+        position: "",
+        message: "Workflow stage requires attention.",
+    });
+}
+
+function removeEscalationRule(index) {
+    stepForm.value.escalationRules.splice(index, 1);
+}
+
 async function saveStep() {
     if (!selectedId.value) {
         error.value = "Select a workflow first.";
@@ -204,15 +226,36 @@ async function saveStep() {
             return;
         }
     }
+    const escalationThresholds = new Set();
+    for (const rule of stepForm.value.escalationRules) {
+        const threshold = Number(rule.afterHours);
+        if (!Number.isFinite(threshold) || threshold < 0.25 || threshold > 8760 || !rule.position) {
+            error.value = "Each escalation needs a valid threshold (at least 15 minutes) and a responsible position.";
+            return;
+        }
+        if (escalationThresholds.has(threshold)) {
+            error.value = "Escalation thresholds must be unique.";
+            return;
+        }
+        escalationThresholds.add(threshold);
+    }
     saving.value = true;
     error.value = "";
     try {
+        const payload = {
+            ...stepForm.value,
+            slaHours: stepForm.value.slaHours === "" ? null : Number(stepForm.value.slaHours),
+            escalationRules: stepForm.value.escalationRules.map((rule) => ({
+                ...rule,
+                afterHours: Number(rule.afterHours),
+            })),
+        };
         if (editingStep.value) {
-            await api.updateWorkflowStep(selectedId.value, editingStep.value._id, stepForm.value);
+            await api.updateWorkflowStep(selectedId.value, editingStep.value._id, payload);
         }
         else {
             await api.addWorkflowStep(selectedId.value, {
-                ...stepForm.value,
+                ...payload,
                 order: sortedSteps.value.length + 1,
             });
         }
@@ -519,6 +562,12 @@ onMounted(load);
                 <span v-if="step.approvalMode && step.approvalMode !== 'single'">
                   {{ step.approvalMode === "quorum" ? `${step.quorumCount} of ${(step.approverPositions || []).length + (step.position ? 1 : 0)} approvals required` : step.approvalMode === "all" ? "All assigned approvers" : "Any assigned approver" }}
                 </span>
+                <span v-if="Number(step.slaHours) > 0">
+                  SLA: {{ step.slaHours }}h
+                </span>
+                <span v-if="(step.escalationRules || []).length">
+                  {{ step.escalationRules.length }} escalation{{ step.escalationRules.length === 1 ? "" : "s" }}
+                </span>
                 <span>
                   {{ step.required ? "Required" : "Optional" }}
                 </span>
@@ -650,6 +699,65 @@ onMounted(load);
           Required approvals
           <input v-model.number="stepForm.quorumCount" class="input" type="number" min="1" :max="stepForm.approverPositions.length + (stepForm.position ? 1 : 0)" />
         </label>
+        <section class="workflow-sla-editor">
+          <div class="workflow-sla-heading">
+            <div>
+              <h3>Stage service target</h3>
+              <p>Optional timer for this stage. Leave blank when no SLA applies.</p>
+            </div>
+          </div>
+          <label>
+            SLA duration (hours)
+            <input
+              v-model="stepForm.slaHours"
+              class="input"
+              type="number"
+              min="0.25"
+              max="8760"
+              step="0.25"
+              placeholder="No SLA"
+            />
+          </label>
+          <div class="workflow-escalation-list">
+            <div
+              v-for="(rule, index) in stepForm.escalationRules"
+              :key="index"
+              class="workflow-escalation-row"
+            >
+              <label>
+                Escalate after (hours)
+                <input
+                  v-model.number="rule.afterHours"
+                  class="input"
+                  type="number"
+                  min="0.25"
+                  max="8760"
+                  step="0.25"
+                />
+              </label>
+              <label>
+                Escalate to position
+                <select v-model="rule.position" class="input">
+                  <option value="">Select position</option>
+                  <option v-for="position in positions" :key="position._id" :value="position._id">
+                    {{ position.title }}{{ position.code ? ` — ${position.code}` : "" }}
+                  </option>
+                </select>
+              </label>
+              <label class="workflow-escalation-message">
+                Notification message
+                <input v-model="rule.message" class="input" maxlength="500" />
+              </label>
+              <button class="btn btn-secondary" type="button" @click="removeEscalationRule(index)">
+                Remove
+              </button>
+            </div>
+            <button class="btn btn-secondary" type="button" @click="addEscalationRule">
+              Add escalation rule
+            </button>
+          </div>
+          <small>Thresholds are measured from when the stage becomes active. The configured position must have an active occupant for delivery.</small>
+        </section>
         <label>
           Assignment rule
           <select v-model="stepForm.assignmentRule" class="input">
@@ -773,6 +881,164 @@ onMounted(load);
 
 
 <style scoped>
-.workflow-primary-button,.workflow-list-add,.builder-step-actions button,.form-actions button,.card-header button{display:inline-flex;align-items:center;justify-content:center;gap:.45rem}.workflow-list-item{display:grid;gap:.3rem;width:100%;padding:.9rem 1rem;border:1px solid transparent;border-radius:12px;text-align:left;background:transparent;transition:background .15s ease,border-color .15s ease}.workflow-list-item:hover{background:var(--surface-muted,#f8fafc)}.workflow-list-item.active{background:var(--surface-muted,#f1f5f9);border-color:var(--border-color,#dbe3ef)}.workflow-list-item small{color:var(--text-muted,#64748b)}.workflow-builder-steps{display:grid;gap:.75rem}.builder-step{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:.9rem;padding:1rem;border:1px solid var(--border-color,#e5e7eb);border-radius:14px;background:var(--surface,#fff)}.workflow-step-number{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--surface-muted,#eff6ff);font-weight:800;color:var(--primary,#2563eb)}.workflow-step-meta{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.4rem}.workflow-step-meta span{padding:.25rem .5rem;border-radius:999px;background:var(--surface-muted,#f1f5f9);font-size:.75rem;color:var(--text-muted,#64748b)}.builder-step-actions{display:flex;gap:.4rem}.workflow-primary-button{border-radius:12px;padding:.7rem 1rem;box-shadow:0 5px 14px rgba(37,99,235,.15)}@media(max-width:640px){.builder-step{grid-template-columns:34px minmax(0,1fr)}.builder-step-actions{grid-column:1/-1;justify-content:flex-end}.workflow-builder{grid-template-columns:1fr!important}}.workflow-assignment-warning{display:flex;align-items:flex-start;gap:.65rem;line-height:1.5}
-.workflow-definition-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.workflow-status-pill{display:inline-flex;align-items:center;padding:.35rem .65rem;border-radius:999px;font-size:.75rem;font-weight:700}.workflow-status-pill.is-active{background:#dcfce7;color:#166534}.workflow-status-pill.is-inactive{background:#f1f5f9;color:#475569}.workflow-move-button{min-width:34px;padding:.35rem .55rem;font-size:1rem;line-height:1}
+
+.workflow-primary-button,.workflow-list-add,.builder-step-actions button,.form-actions button,.card-header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+}
+.workflow-list-item {
+  display: grid;
+  gap: .3rem;
+  width: 100%;
+  padding: .9rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  text-align: left;
+  background: transparent;
+  transition: background .15s ease,border-color .15s ease;
+}
+.workflow-list-item:hover {
+  background: var(--surface-muted,#f8fafc);
+}
+.workflow-list-item.active {
+  background: var(--surface-muted,#f1f5f9);
+  border-color: var(--border-color,#dbe3ef);
+}
+.workflow-list-item small {
+  color: var(--text-muted,#64748b);
+}
+.workflow-builder-steps {
+  display: grid;
+  gap: .75rem;
+}
+.builder-step {
+  display: grid;
+  grid-template-columns: 38px minmax(0,1fr) auto;
+  align-items: center;
+  gap: .9rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color,#e5e7eb);
+  border-radius: 14px;
+  background: var(--surface,#fff);
+}
+.workflow-step-number {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--surface-muted,#eff6ff);
+  font-weight: 800;
+  color: var(--primary,#2563eb);
+}
+.workflow-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-top: .4rem;
+}
+.workflow-step-meta span {
+  padding: .25rem .5rem;
+  border-radius: 999px;
+  background: var(--surface-muted,#f1f5f9);
+  font-size: .75rem;
+  color: var(--text-muted,#64748b);
+}
+.builder-step-actions {
+  display: flex;
+  gap: .4rem;
+}
+.workflow-primary-button {
+  border-radius: 12px;
+  padding: .7rem 1rem;
+  box-shadow: 0 5px 14px rgba(37,99,235,.15);
+}
+@media (max-width:640px) {
+  .builder-step {
+    grid-template-columns: 34px minmax(0,1fr);
+  }
+  .builder-step-actions {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+  }
+  .workflow-builder {
+    grid-template-columns: 1fr !important;
+  }
+}
+.workflow-assignment-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+  line-height: 1.5;
+}
+.workflow-definition-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.workflow-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .35rem .65rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+}
+.workflow-status-pill.is-active {
+  background: #dcfce7;
+  color: #166534;
+}
+.workflow-status-pill.is-inactive {
+  background: #f1f5f9;
+  color: #475569;
+}
+.workflow-move-button {
+  min-width: 34px;
+  padding: .35rem .55rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+.workflow-sla-editor {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 14px;
+  background: var(--surface-muted, rgba(148, 163, 184, 0.06));
+}
+.workflow-sla-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.workflow-sla-heading p,
+.workflow-sla-editor > small {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted, #64748b);
+  line-height: 1.5;
+}
+.workflow-escalation-list {
+  display: grid;
+  gap: 0.85rem;
+}
+.workflow-escalation-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.7fr) minmax(180px, 1fr) minmax(220px, 1.4fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+.workflow-escalation-message {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .workflow-escalation-row {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

@@ -8,6 +8,30 @@ import Employee from "../employee/employee.model.js";
 import NotificationService from "../notification/notification.service.js";
 import MemoEventService from "../memo-event/memoEvent.service.js";
 
+function buildStageClock(step, startedAt = new Date()) {
+    const slaHours = Number(step?.slaHours);
+    const dueAt = Number.isFinite(slaHours) && slaHours > 0
+        ? new Date(startedAt.getTime() + slaHours * 60 * 60 * 1000)
+        : null;
+
+    const escalationHours = (step?.escalationRules || [])
+        .map((rule) => Number(rule.afterHours))
+        .filter((hours) => Number.isFinite(hours) && hours > 0);
+    const nextEscalationHours = escalationHours.length
+        ? Math.min(...escalationHours)
+        : null;
+
+    return {
+        currentStepStartedAt: startedAt,
+        currentStepDueAt: dueAt,
+        currentStepNextEscalationAt: nextEscalationHours === null
+            ? null
+            : new Date(startedAt.getTime() + nextEscalationHours * 60 * 60 * 1000),
+        slaBreachedAt: null,
+        escalationsSent: [],
+    };
+}
+
 function buildWorkflowSnapshot(workflow, steps = []) {
     return {
         workflowId: String(workflow._id),
@@ -28,6 +52,15 @@ function buildWorkflowSnapshot(workflow, steps = []) {
             })),
             approvalMode: step.approvalMode || "single",
             quorumCount: Number(step.quorumCount || 1),
+            slaHours: step.slaHours === null || step.slaHours === undefined
+                ? null
+                : Number(step.slaHours),
+            escalationRules: (step.escalationRules || []).map((rule) => ({
+                afterHours: Number(rule.afterHours),
+                positionId: String(rule.position?._id || rule.position),
+                positionTitle: rule.position?.title || "",
+                message: rule.message || "Workflow stage requires attention.",
+            })),
             assignmentRule: step.assignmentRule || "fixed_position",
             required: step.required !== false,
             allowDelegate: step.allowDelegate === true,
@@ -201,6 +234,7 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 currentApprovalMode: approvalState.mode,
                 currentApprovalRequired: approvalState.required,
                 currentApprovalCompletedStep: null,
+                ...buildStageClock(firstStep),
                 status: "running",
                 startedBy: userId,
                 startedAt: new Date(),
@@ -417,6 +451,7 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
             currentApprovalMode: nextApprovalState.mode,
             currentApprovalRequired: nextApprovalState.required,
             currentApprovalCompletedStep: null,
+            ...buildStageClock(nextStep),
             status: "running",
         });
         await this.syncResource(companyId, instance.resourceType, instance.resourceId, {
@@ -708,6 +743,7 @@ const existingInstance = await WorkflowRepository.findInstanceByResource(company
                 currentApprovalMode: approvalState.mode,
                 currentApprovalRequired: approvalState.required,
                 currentApprovalCompletedStep: null,
+                ...buildStageClock(firstStep),
                 status: "running",
                 startedBy: employeeId,
                 startedAt: new Date(),

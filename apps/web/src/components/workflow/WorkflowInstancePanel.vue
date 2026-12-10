@@ -51,6 +51,26 @@ const approvalProgress = computed(() => {
     const mode = props.instance?.currentApprovalMode || "single";
     return mode === "single" ? "" : `${received} of ${required} approvals received`;
 });
+const stageSlaHours = computed(() => {
+    const stepId = String(currentStep.value?._id || currentStep.value || "");
+    const snapshotStep = steps.value.find(
+        (step) => String(step._id) === stepId,
+    );
+    const value = currentStep.value?.slaHours ?? snapshotStep?.slaHours;
+    return Number(value) > 0 ? Number(value) : null;
+});
+const slaStatus = computed(() => {
+    if (props.instance?.slaBreachedAt) {
+        return "Overdue — SLA exceeded";
+    }
+    if (props.instance?.currentStepDueAt) {
+        return `Due ${new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+        }).format(new Date(props.instance.currentStepDueAt))}`;
+    }
+    return "No active SLA";
+});
 const occupantName = computed(() => {
     if (!occupant.value)
         return "Unassigned";
@@ -117,6 +137,12 @@ const occupantName = computed(() => {
         <span class="stat-label">Parallel approval progress</span>
         <strong>{{ approvalProgress }}</strong>
       </div>
+      <div v-if="stageSlaHours" class="workflow-sla-status">
+        <span class="stat-label">Stage SLA · {{ stageSlaHours }} hours</span>
+        <strong :class="{ 'is-overdue': Boolean(instance.slaBreachedAt) }">
+          {{ slaStatus }}
+        </strong>
+      </div>
     </div>
     <WorkflowSteps
         :steps="steps"
@@ -141,3 +167,20 @@ const occupantName = computed(() => {
 </section>
 </template>
 
+
+
+<style scoped>
+.workflow-sla-status {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.workflow-sla-status strong {
+  color: var(--text-primary, var(--text-color, #1e293b));
+  font-size: 0.85rem;
+}
+
+.workflow-sla-status strong.is-overdue {
+  color: var(--danger, #dc2626);
+}
+</style>
